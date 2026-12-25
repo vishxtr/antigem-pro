@@ -2,12 +2,14 @@ package ai.antigem.ui.components
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,18 +26,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,18 +53,21 @@ data class CommandPaletteAction(
 )
 
 /**
- * Thumb-first mobile Global Command Palette (bottom sheet, autofocused fuzzy search,
- * >=48dp touch targets, haptic confirmation, IME-safe, TalkBack-compatible).
+ * Thumb-first mobile Global Command Palette:
+ * - Does NOT auto-focus the search field (keyboard only opens when user taps search).
+ * - Opens fully expanded (`skipPartiallyExpanded = true`) so swiping never gets stuck or blocks touches.
+ * - `navigationBarsPadding()` + `imePadding()` keep every row tappable above gesture bar & keyboard.
+ * - `>=52dp` touch targets, haptic confirmation, stable `key` + `contentType` for 120 Hz scrolling.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CommandPaletteSheet(
     actions: List<CommandPaletteAction>,
     onDismiss: () -> Unit,
-    placeholder: String = "Jump to tool, team, file, or setting..."
+    placeholder: String = "Search Hub, agents, memory…"
 ) {
-    val sheetState = rememberSheetStateFullUnderTalkBack()
-    val focusRequester = remember { FocusRequester() }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val focusManager = LocalFocusManager.current
     val haptics = LocalHapticFeedback.current
     var query by remember { mutableStateOf("") }
 
@@ -76,28 +80,26 @@ fun CommandPaletteSheet(
         }.sortedByDescending { it.second }.map { it.first }
     }
 
-    LaunchedEffect(Unit) {
-        runCatching { focusRequester.requestFocus() }
-    }
-
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            focusManager.clearFocus()
+            onDismiss()
+        },
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .imePadding()
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 16.dp)
+                .padding(bottom = 12.dp)
         ) {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(focusRequester),
+                modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
@@ -110,7 +112,7 @@ fun CommandPaletteSheet(
                 },
                 shape = RoundedCornerShape(14.dp)
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             if (filtered.isEmpty()) {
                 Text(
                     text = "No matching commands for \"$query\"",
@@ -120,16 +122,22 @@ fun CommandPaletteSheet(
                 )
             } else {
                 LazyColumn(
+                    contentPadding = PaddingValues(bottom = 12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 380.dp)
+                        .heightIn(max = 460.dp)
                 ) {
-                    items(filtered, key = { it.id }) { action ->
+                    items(
+                        items = filtered,
+                        key = { it.id },
+                        contentType = { it.category }
+                    ) { action ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 52.dp)
                                 .clickable {
+                                    focusManager.clearFocus()
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onDismiss()
                                     action.onRun()

@@ -3,11 +3,15 @@ package ai.antigem.ui.components
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -114,17 +118,24 @@ fun ControlHubSheet(
         }
     }
 
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            focusManager.clearFocus()
+            onDismiss()
+        },
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 380.dp, max = 640.dp)
+                .fillMaxHeight(0.86f)
+                .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 18.dp)
+                .padding(bottom = 8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -140,15 +151,18 @@ fun ControlHubSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                TextButton(onClick = onDismiss) { Text("Done") }
+                TextButton(onClick = {
+                    focusManager.clearFocus()
+                    onDismiss()
+                }) { Text("Done") }
             }
 
             Spacer(Modifier.height(8.dp))
 
             PrimaryTabRow(selectedTabIndex = selectedTab) {
-                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Agents") })
-                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Memory") })
-                Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Safety") })
+                Tab(selected = selectedTab == 0, onClick = { focusManager.clearFocus(); selectedTab = 0 }, text = { Text("Agents") })
+                Tab(selected = selectedTab == 1, onClick = { focusManager.clearFocus(); selectedTab = 1 }, text = { Text("Memory") })
+                Tab(selected = selectedTab == 2, onClick = { focusManager.clearFocus(); selectedTab = 2 }, text = { Text("Safety") })
             }
 
             Spacer(Modifier.height(12.dp))
@@ -156,7 +170,8 @@ fun ControlHubSheet(
             when (selectedTab) {
                 0 -> LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                    modifier = Modifier.fillMaxWidth().weight(1f)
                 ) {
                     if (!activeChatId.isNullOrBlank()) {
                         item {
@@ -601,7 +616,8 @@ fun ControlHubSheet(
 
                 1 -> LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                    modifier = Modifier.fillMaxWidth().weight(1f)
                 ) {
                     item {
                         FilledTonalButton(
@@ -734,7 +750,8 @@ fun ControlHubSheet(
 
                 else -> LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                    modifier = Modifier.fillMaxWidth().weight(1f)
                 ) {
                     item {
                         val rustVer = remember { ai.antigem.data.pro.AntiproRustCore.version() }
