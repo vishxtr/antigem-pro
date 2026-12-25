@@ -55,7 +55,9 @@ object ProEventBus {
                         val trimmed = synchronized(lock) {
                             history.joinToString("\n") { "${it.seq}\t${it.ts}\t${it.topic}\t${it.source}\t${it.payload}" } + "\n"
                         }
-                        f.writeText(trimmed)
+                        val tmp = File(f.parentFile, "${f.name}.tmp")
+                        tmp.writeText(trimmed)
+                        if (!tmp.renameTo(f)) { f.writeText(trimmed); tmp.delete() }
                     }
                 }
             }
@@ -93,7 +95,7 @@ object ProEventBus {
     fun publish(topic: String, payload: String = "", source: String = "app"): Event {
         val cleanTopic = topic.trim().ifBlank { "general" }.take(80)
         val cleanSource = source.trim().ifBlank { "app" }.take(40)
-        val cleanPayload = payload.replace('\n', ' ').replace('\t', ' ').take(1_000)
+        val cleanPayload = payload.replace('\n', ' ').replace('\r', ' ').replace('\t', ' ').take(1_000)
         val ev = Event(
             seq = seqGen.incrementAndGet(),
             ts = System.currentTimeMillis(),
@@ -161,6 +163,7 @@ object ProEventBus {
     }
 
     fun clearForTests() = synchronized(lock) {
+        writeQueue.clear()
         history.clear()
         seqGen.set(0L)
     }

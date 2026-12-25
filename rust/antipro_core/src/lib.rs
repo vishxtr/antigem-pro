@@ -235,10 +235,13 @@ pub fn redact_sensitive(input: &str) -> String {
     }
     let mut out = input.to_string();
 
-    // 1. Mask bearer/token/api_key/secret=... (12+ token chars)
-    let lower = out.to_ascii_lowercase();
+    // 1. Mask ALL occurrences of bearer/token/api_key/secret=... (12+ token chars)
     for key in ["bearer=", "bearer:", "token=", "token:", "api_key=", "api_key:", "apikey=", "secret=", "secret:"] {
-        if let Some(pos) = lower.find(key) {
+        let mut search_from = 0usize;
+        while search_from < out.len() {
+            let lower = out[search_from..].to_ascii_lowercase();
+            let Some(rel_pos) = lower.find(key) else { break; };
+            let pos = search_from + rel_pos;
             let val_start = pos + key.len();
             let rest = &out[val_start..];
             let trimmed_ws = rest.len() - rest.trim_start().len();
@@ -249,6 +252,9 @@ pub fn redact_sensitive(input: &str) -> String {
                 .unwrap_or(out.len());
             if end - start >= 12 {
                 out.replace_range(start..end, "[SECRET_REDACTED]");
+                search_from = start + "[SECRET_REDACTED]".len();
+            } else {
+                search_from = end.max(pos + key.len());
             }
         }
     }

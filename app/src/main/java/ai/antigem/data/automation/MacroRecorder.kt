@@ -38,13 +38,26 @@ object MacroRecorder {
 
     fun stepCount(): Int = synchronized(lock) { steps.size }
 
+    private fun escapeJson(s: String): String = buildString(s.length + 8) {
+        for (c in s) {
+            when (c) {
+                '\\' -> append("\\\\")
+                '"' -> append("\\\"")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> if (c.code >= 0x20) append(c)
+            }
+        }
+    }
+
     fun onEvent(type: String, pkg: String, text: String) {
         if (!_recording.value) return
-        val cleanText = SensitiveScreenRedactor.redactText(text.trim().replace("\"", "'").take(60))
+        val cleanText = escapeJson(SensitiveScreenRedactor.redactText(text.trim().replace('\n', ' ').take(60)))
         val step = when (type) {
             "click" -> if (cleanText.isNotBlank()) RecordedStep("tap", """{"text":"$cleanText"}""") else null
             "text" -> if (cleanText.isNotBlank()) RecordedStep("type_text", """{"text":"$cleanText"}""") else null
-            "window" -> if (pkg.isNotBlank()) RecordedStep("wait_for", """{"text":"${pkg.substringAfterLast('.')}"}""") else null
+            "window" -> if (pkg.isNotBlank()) RecordedStep("wait_for", """{"text":"${escapeJson(pkg.substringAfterLast('.'))}"}""") else null
             else -> null
         } ?: return
         synchronized(lock) {

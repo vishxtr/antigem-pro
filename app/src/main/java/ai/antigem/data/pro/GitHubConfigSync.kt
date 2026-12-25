@@ -263,7 +263,9 @@ object GitHubConfigSync {
                 '\n' -> append("\\n")
                 '\r' -> append("\\r")
                 '\t' -> append("\\t")
-                else -> append(c)
+                '\b' -> append("\\b")
+                '\u000c' -> append("\\f")
+                else -> if (c.code < 0x20) append("\\u%04x".format(c.code)) else append(c)
             }
         }
     }
