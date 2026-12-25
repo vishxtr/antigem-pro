@@ -167,7 +167,12 @@ object JarvisVoice {
                 try {
                     val bytes = SpeechApi.synthesize(profiles, profile, chunk,
                         JarvisPreferences.ttsRate.value, JarvisPreferences.ttsPitch.value)
-                    playSpeechAudio(bytes, usage = AudioAttributes.USAGE_ASSISTANT)
+                    val ttsUsage = if (ai.antigem.data.voice.FullDuplexBargeInMonitor.enabled) {
+                        AudioAttributes.USAGE_VOICE_COMMUNICATION
+                    } else {
+                        AudioAttributes.USAGE_ASSISTANT
+                    }
+                    playSpeechAudio(bytes, usage = ttsUsage)
                     continue
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
@@ -235,6 +240,9 @@ object JarvisVoice {
         val engine = ensureTts() ?: return
         val device = JarvisPreferences.voices.load(VoiceProvider.DEVICE)
         withContext(Dispatchers.IO) {
+            if (ai.antigem.data.voice.FullDuplexBargeInMonitor.enabled) {
+                runCatching { engine.setAudioAttributes(ai.antigem.data.voice.AudioRouteController.voicePlaybackAttributes()) }
+            }
             engine.setSpeechRate(JarvisPreferences.ttsRate.value.coerceIn(0.4f, 2.5f))
             engine.applyVoice(device, JarvisPreferences.ttsPitch.value.coerceIn(0.4f, 2f))
         }

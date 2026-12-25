@@ -1817,11 +1817,12 @@ class OpenCodeChatBackend(
         }
     }
 
-    // streaming deltas arrive many times a second: the UI is updated at most every 80 ms
+    // streaming deltas arrive many times a second: throttle adaptively to cut full-list rebuild lag
     private fun emitSoon() {
         if (emitJob?.isActive == true) return
+        val intervalMs = if (_messages.value.size > 40) 220L else 140L
         emitJob = backendScope.launch(worker) {
-            delay(80)
+            delay(intervalMs)
             emitNow()
         }
     }

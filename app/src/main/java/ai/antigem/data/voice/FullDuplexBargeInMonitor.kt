@@ -164,11 +164,28 @@ class FullDuplexBargeInMonitor(
     }
 
     companion object {
-        const val DEFAULT_THRESHOLD_RMS = 900.0
-        const val DEFAULT_REQUIRED_FRAMES = 6 // 6 * 20 ms = 120 ms sustained speech
+        private const val PREFS = "antipro_voice_prefs"
+        private const val KEY_BARGE_IN = "full_duplex_barge_in"
+        const val DEFAULT_THRESHOLD_RMS = 1150.0
+        const val DEFAULT_REQUIRED_FRAMES = 7 // 7 * 20 ms = 140 ms sustained speech
         const val DEFAULT_ECHO_GUARD_MS = 350L
 
         /** Global toggle (default ON) for full-duplex continuous talk barge-in. */
         @Volatile var enabled: Boolean = true
+
+        fun init(context: Context) {
+            enabled = runCatching {
+                context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .getBoolean(KEY_BARGE_IN, true)
+            }.getOrDefault(true)
+        }
+
+        fun setEnabled(context: Context, on: Boolean) {
+            enabled = on
+            runCatching {
+                context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit().putBoolean(KEY_BARGE_IN, on).apply()
+            }
+        }
     }
 }

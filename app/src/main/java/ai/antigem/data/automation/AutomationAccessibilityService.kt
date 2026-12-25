@@ -61,7 +61,8 @@ class AutomationAccessibilityService : AccessibilityService() {
             else -> null
         }
         if (typeLabel != null) {
-            val shouldRecord = typeLabel != "content" || (now - lastContentRecordAt > 500L)
+            val isSelfContent = typeLabel == "content" && pkg == packageName
+            val shouldRecord = !isSelfContent && (typeLabel != "content" || (now - lastContentRecordAt > 500L))
             if (shouldRecord) {
                 if (typeLabel == "content") lastContentRecordAt = now
                 val snippet = event.text.joinToString(" ").take(120)

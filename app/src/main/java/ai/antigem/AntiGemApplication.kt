@@ -172,6 +172,7 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
         ai.antigem.data.pro.QuotaWatcher.init(this)
         ai.antigem.data.pro.SettingsApprovalStore.init(this)
         ai.antigem.data.pro.ProviderVault.init(this)
+        ai.antigem.data.voice.FullDuplexBargeInMonitor.init(this)
         ai.antigem.data.ipc.ProEventBus.init(proHome)
         ai.antigem.data.ipc.UnixIpcServer.start(this)
         // Defer non-critical disk reads off cold-start main thread for faster TTID

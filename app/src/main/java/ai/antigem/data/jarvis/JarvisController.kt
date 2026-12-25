@@ -391,7 +391,6 @@ object JarvisController {
                 if (enabled) {
                     val wantBargeIn = ai.antigem.data.voice.FullDuplexBargeInMonitor.enabled &&
                         JarvisPreferences.voiceAssistant.value &&
-                        inConversation &&
                         JarvisVoice.speaking.value &&
                         !listening.value &&
                         hasMic()
@@ -2631,6 +2630,7 @@ object JarvisController {
 
     @Suppress("DEPRECATION")
     private fun cue(kind: Int) {
+        if (ai.antigem.data.voice.FullDuplexBargeInMonitor.enabled) return
         runCatching {
             // 1 = mic opens, 2 = heard / sent, 3 = quiet-mode reply (buzz only), 4 = mic closed waiting for a reply (tone only)
             if (JarvisPreferences.haptics.value && kind != 4) {

@@ -823,7 +823,7 @@ fun ControlHubSheet(
                                         checked = bargeInOn,
                                         onCheckedChange = {
                                             bargeInOn = it
-                                            ai.antigem.data.voice.FullDuplexBargeInMonitor.enabled = it
+                                            ai.antigem.data.voice.FullDuplexBargeInMonitor.setEnabled(context, it)
                                             Toast.makeText(
                                                 context,
                                                 if (it) "Full-duplex barge-in ON" else "Full-duplex barge-in OFF",
