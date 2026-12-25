@@ -2465,31 +2465,28 @@ object JarvisMcp {
             ?: "Handoff from ${sourceAgent.name.lowercase()}"
         val originalGoal = sourceTask?.goal?.takeIf { it.isNotBlank() } ?: existingSession?.goal.orEmpty()
 
-        val goal = buildString {
-            appendLine("Continue the exact task below from ${sourceAgent.name.lowercase()} (reason: $reason).")
-            appendLine("Do NOT redo finished work—inspect current files first and finish the remaining steps efficiently.")
-            if (originalGoal.isNotBlank()) {
-                appendLine()
-                appendLine("## Original goal")
-                appendLine(originalGoal.take(3_000))
-            }
-            if (sharedMemory.isNotBlank()) {
-                appendLine()
-                appendLine(sharedMemory)
-            }
-            if (gitSnapshot.isNotBlank()) {
-                appendLine()
-                appendLine("## Current git status & diff stat")
-                appendLine("```")
-                appendLine(gitSnapshot)
-                appendLine("```")
-            }
-            if (transcript.isNotBlank()) {
-                appendLine()
-                appendLine("## Recent conversation context")
-                appendLine(transcript)
-            }
-        }.trim()
+        val swarmToon = if (ai.antigem.data.pro.SwarmBoard.state.value.active) {
+            ai.antigem.data.pro.SwarmBoard.toToonSummary(maxMessages = 6)
+        } else ""
+        val packet = ai.antigem.data.pro.HandoffPacketBuilder.build(
+            ai.antigem.data.pro.HandoffPacketBuilder.HandoffInput(
+                sourceAgent = sourceAgent,
+                targetAgent = targetAgent,
+                sourceChatId = sourceId,
+                reason = reason,
+                originalGoal = originalGoal,
+                sharedMemory = sharedMemory,
+                gitSnapshot = gitSnapshot,
+                transcript = transcript,
+                swarmToon = swarmToon
+            )
+        )
+        val goal = packet.text
+        ai.antigem.data.ipc.ProEventBus.publish(
+            "handoff.compact",
+            "${sourceAgent.name.lowercase()}->${targetAgent.name.lowercase()}|saved=${packet.savedPercent}%|chars=${packet.compactChars}",
+            caller
+        )
 
         val newTask = JarvisTasks.start(
             agent = targetAgent,

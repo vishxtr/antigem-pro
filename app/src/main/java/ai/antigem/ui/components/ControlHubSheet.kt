@@ -158,6 +158,55 @@ fun ControlHubSheet(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
+                    if (!activeChatId.isNullOrBlank()) {
+                        item {
+                            Text(
+                                "Quick Switch Mid-Session (1 tap, keeps context)",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            androidx.compose.foundation.layout.FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                val quickTargets = listOf(
+                                    AgentKind.AGY to "AGY",
+                                    AgentKind.OPENCODE to "OpenCode",
+                                    AgentKind.CLAUDE to "Claude",
+                                    AgentKind.CODEX to "Codex",
+                                    AgentKind.DSH to "DSH"
+                                )
+                                quickTargets.forEach { (kind, label) ->
+                                    val isCurrent = kind == activeAgent
+                                    if (isCurrent) {
+                                        Button(
+                                            onClick = {},
+                                            enabled = false
+                                        ) { Text("$label •", fontSize = 11.sp, maxLines = 1) }
+                                    } else {
+                                        FilledTonalButton(
+                                            onClick = {
+                                                val appCtx = context.applicationContext
+                                                Toast.makeText(appCtx, "Switching to $label…", Toast.LENGTH_SHORT).show()
+                                                onDismiss()
+                                                proActionScope.launch {
+                                                    val msg = JarvisMcp.handoffFromUi(activeChatId, kind, "quick_chip")
+                                                        .getOrElse { it.message ?: "Handoff failed" }
+                                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                                        Toast.makeText(appCtx, msg, Toast.LENGTH_SHORT).show()
+                                                    }
+                                                }
+                                            }
+                                        ) { Text(label, fontSize = 11.sp, maxLines = 1) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     if (sharedSession != null && sharedSession.runs.size > 1) {
                         item {
                             Card(
@@ -461,6 +510,8 @@ fun ControlHubSheet(
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                var showStartSwarm by remember { mutableStateOf(false) }
+                                var swarmGoal by remember { mutableStateOf("") }
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text(
@@ -477,6 +528,9 @@ fun ControlHubSheet(
                                         )
                                     }
                                     Row {
+                                        TextButton(onClick = { showStartSwarm = !showStartSwarm }) {
+                                            Text(if (showStartSwarm) "Hide" else "+ Start", fontSize = 11.sp)
+                                        }
                                         TextButton(onClick = {
                                             val toon = ai.antigem.data.pro.SwarmBoard.toToonSummary()
                                             clipboard.setText(androidx.compose.ui.text.AnnotatedString(toon))
@@ -488,6 +542,35 @@ fun ControlHubSheet(
                                                 Toast.makeText(context, "Stopped $n active worker(s)", Toast.LENGTH_SHORT).show()
                                             }) { Text("Stop", fontSize = 11.sp) }
                                         }
+                                    }
+                                }
+                                if (showStartSwarm) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        OutlinedTextField(
+                                            value = swarmGoal,
+                                            onValueChange = { swarmGoal = it },
+                                            placeholder = { Text("Swarm task goal…", fontSize = 11.sp, maxLines = 1) },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Button(
+                                            enabled = swarmGoal.isNotBlank(),
+                                            onClick = {
+                                                val g = swarmGoal.trim()
+                                                ai.antigem.data.pro.SwarmBoard.startSwarm(g.take(60), "coordinator", g)
+                                                ai.antigem.data.pro.SwarmBoard.upsertWorker("w-code", "opencode", "coder", g.take(80))
+                                                ai.antigem.data.pro.SwarmBoard.upsertWorker(
+                                                    "w-ver",
+                                                    "claude",
+                                                    "verifier",
+                                                    "Verify diff & tests",
+                                                    status = ai.antigem.data.pro.SwarmBoard.WorkerStatus.WAITING
+                                                )
+                                                swarmGoal = ""
+                                                showStartSwarm = false
+                                                Toast.makeText(context, "Swarm started (coordinator + opencode + verifier)", Toast.LENGTH_SHORT).show()
+                                            }
+                                        ) { Text("Go", fontSize = 11.sp) }
                                     }
                                 }
                                 if (swarm.workers.isNotEmpty()) {
