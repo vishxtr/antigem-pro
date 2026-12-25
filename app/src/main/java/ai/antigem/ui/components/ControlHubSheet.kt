@@ -448,6 +448,68 @@ fun ControlHubSheet(
                             }
                         }
                     }
+
+                    item {
+                        val swarm by ai.antigem.data.pro.SwarmBoard.state.collectAsState()
+                        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (swarm.active) "Swarm: ${swarm.title}" else "Universal Swarm Board (OpenCode + All 5 CLIs)",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${swarm.workers.size}/${ai.antigem.data.pro.SwarmBoard.MAX_WORKERS} workers · ${swarm.messages.size} msgs · TOON compact IPC",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Row {
+                                        TextButton(onClick = {
+                                            val toon = ai.antigem.data.pro.SwarmBoard.toToonSummary()
+                                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(toon))
+                                            Toast.makeText(context, "Copied compact TOON board", Toast.LENGTH_SHORT).show()
+                                        }) { Text("TOON", fontSize = 11.sp) }
+                                        if (swarm.active || swarm.workers.isNotEmpty()) {
+                                            TextButton(onClick = {
+                                                val n = ai.antigem.data.pro.SwarmBoard.cancelAll("user_hub_stop")
+                                                Toast.makeText(context, "Stopped $n active worker(s)", Toast.LENGTH_SHORT).show()
+                                            }) { Text("Stop", fontSize = 11.sp) }
+                                        }
+                                    }
+                                }
+                                if (swarm.workers.isNotEmpty()) {
+                                    swarm.workers.take(6).forEach { w ->
+                                        Text(
+                                            text = "• ${w.id} [${w.agent}/${w.role}] ${w.status.name}" +
+                                                if (w.branch.isNotBlank()) " (${w.branch})" else "",
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                if (swarm.messages.isNotEmpty()) {
+                                    val last = swarm.messages.last()
+                                    Text(
+                                        text = "#${last.seq} ${last.from}→${last.to}: ${last.body}",
+                                        fontSize = 10.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
                 1 -> LazyColumn(
@@ -623,14 +685,15 @@ fun ControlHubSheet(
                                             contentColor = MaterialTheme.colorScheme.onError
                                         ),
                                         onClick = {
+                                            val stopped = ai.antigem.data.pro.SwarmBoard.cancelAll("user_control_hub_kill_switch")
                                             ai.antigem.data.ipc.ProEventBus.publish(
                                                 "kill.requested",
-                                                "user_control_hub_kill_switch",
+                                                "user_control_hub_kill_switch|swarm_cancelled=$stopped",
                                                 "ui"
                                             )
                                             SettingsApprovalStore.revokeAll(context)
                                             auditRefresh++
-                                            Toast.makeText(context, "Kill switch broadcast & grants revoked", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, "Stopped all ($stopped swarm workers) & revoked grants", Toast.LENGTH_SHORT).show()
                                         }
                                     ) { Text("STOP ALL", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                                 }

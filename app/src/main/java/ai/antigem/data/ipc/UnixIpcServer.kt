@@ -177,8 +177,66 @@ object UnixIpcServer {
 
                 "kill" -> {
                     val reason = req.optString("reason", "ipc_kill_request")
-                    val ev = ProEventBus.publish("kill.requested", reason, owner)
-                    JSONObject().put("ok", true).put("seq", ev.seq).put("topic", ev.topic)
+                    val cancelled = ai.antigem.data.pro.SwarmBoard.cancelAll(reason)
+                    val ev = ProEventBus.publish("kill.requested", "$reason|swarm_cancelled=$cancelled", owner)
+                    JSONObject().put("ok", true).put("seq", ev.seq).put("topic", ev.topic).put("swarm_cancelled", cancelled)
+                }
+
+                "swarm_start" -> {
+                    val snap = ai.antigem.data.pro.SwarmBoard.startSwarm(
+                        title = req.optString("title", "Swarm Task"),
+                        coordinator = req.optString("owner", "coordinator"),
+                        brief = req.optString("brief")
+                    )
+                    JSONObject().put("ok", true).put("active", snap.active).put("title", snap.title)
+                }
+
+                "swarm_register" -> {
+                    val st = runCatching {
+                        ai.antigem.data.pro.SwarmBoard.WorkerStatus.valueOf(req.optString("status", "WORKING").uppercase())
+                    }.getOrDefault(ai.antigem.data.pro.SwarmBoard.WorkerStatus.WORKING)
+                    val ok = ai.antigem.data.pro.SwarmBoard.upsertWorker(
+                        id = req.optString("id"),
+                        agent = req.optString("agent", owner),
+                        role = req.optString("role", "worker"),
+                        task = req.optString("task"),
+                        status = st,
+                        branch = req.optString("branch"),
+                        worktreePath = req.optString("worktree"),
+                        result = req.optString("result")
+                    )
+                    JSONObject().put("ok", ok).put("max_workers", ai.antigem.data.pro.SwarmBoard.MAX_WORKERS)
+                }
+
+                "swarm_status" -> {
+                    val st = runCatching {
+                        ai.antigem.data.pro.SwarmBoard.WorkerStatus.valueOf(req.optString("status", "DONE").uppercase())
+                    }.getOrDefault(ai.antigem.data.pro.SwarmBoard.WorkerStatus.DONE)
+                    val updated = ai.antigem.data.pro.SwarmBoard.updateWorkerStatus(
+                        id = req.optString("id"),
+                        status = st,
+                        result = req.optString("result")
+                    )
+                    JSONObject().put("ok", updated)
+                }
+
+                "swarm_post" -> {
+                    val m = ai.antigem.data.pro.SwarmBoard.postMessage(
+                        from = req.optString("from", owner),
+                        body = req.optString("body"),
+                        to = req.optString("to")
+                    )
+                    JSONObject().put("ok", true).put("seq", m.seq).put("to", m.to)
+                }
+
+                "swarm_toon" -> {
+                    val maxMsgs = req.optInt("max_messages", 12)
+                    JSONObject().put("ok", true).put("toon", ai.antigem.data.pro.SwarmBoard.toToonSummary(maxMsgs))
+                }
+
+                "swarm_cancel" -> {
+                    val count = ai.antigem.data.pro.SwarmBoard.cancelAll(req.optString("reason", "ipc_cancel"))
+                    JSONObject().put("ok", true).put("cancelled", count)
                 }
 
                 "lock" -> {
