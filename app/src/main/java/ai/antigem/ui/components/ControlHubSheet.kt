@@ -105,7 +105,14 @@ fun ControlHubSheet(
     var newMemKey by remember { mutableStateOf("") }
     var newMemContent by remember { mutableStateOf("") }
     var auditRefresh by remember { mutableIntStateOf(0) }
-    val auditEntries = remember(auditRefresh, selectedTab) { SettingsAuditLog.list(context, 12) }
+    var auditEntries by remember { mutableStateOf<List<SettingsAuditLog.Entry>>(emptyList()) }
+    androidx.compose.runtime.LaunchedEffect(auditRefresh, selectedTab) {
+        if (selectedTab == 2) {
+            auditEntries = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                SettingsAuditLog.list(context, 12)
+            }
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -322,7 +329,12 @@ fun ControlHubSheet(
 
                     item {
                         val home = remember { ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context) }
-                        val voice = remember { ai.antigem.data.jarvis.VoiceEngineRouter.status(home) }
+                        var voice by remember { mutableStateOf<ai.antigem.data.jarvis.VoiceEngineRouter.Status?>(null) }
+                        androidx.compose.runtime.LaunchedEffect(home) {
+                            voice = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                ai.antigem.data.jarvis.VoiceEngineRouter.status(home)
+                            }
+                        }
                         val providerCount by ai.antigem.data.pro.ProviderVault.providers.collectAsState()
                         val rustLabel = remember { ai.antigem.data.pro.AntiproRustCore.version() }
                         var showAddProvider by remember { mutableStateOf(false) }
@@ -338,9 +350,9 @@ fun ControlHubSheet(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Column(Modifier.weight(1f)) {
-                                        Text(voice.activeTier.label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                        Text(voice?.activeTier?.label ?: "Tier C · Silent Android Speech + Lexicon", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                         Text(
-                                            "Lexicon: ${voice.lexiconRuleCount} · Providers: ${providerCount.size} · $rustLabel",
+                                            "Lexicon: ${voice?.lexiconRuleCount ?: 0} · Providers: ${providerCount.size} · $rustLabel",
                                             fontSize = 11.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )

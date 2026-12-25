@@ -22,6 +22,7 @@ class AutomationAccessibilityService : AccessibilityService() {
     /** Last time the screen changed, so actions can wait for the UI to settle. */
     @Volatile var lastEventAt = 0L
         private set
+    @Volatile private var lastContentRecordAt = 0L
     @Volatile var foregroundPackage: String? = null
         private set
     @Volatile var foregroundClass: String? = null
@@ -59,11 +60,15 @@ class AutomationAccessibilityService : AccessibilityService() {
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> "content"
             else -> null
         }
-        if (typeLabel != null && (typeLabel != "content" || now - lastEventAt(display) > 250L)) {
-            val snippet = event.text?.joinToString(" ")?.take(120).orEmpty()
-                .ifBlank { event.contentDescription?.toString()?.take(120).orEmpty() }
-            ScreenWatcherState.record(display, typeLabel, pkg, snippet, if (typeLabel == "window") cls else "")
-            if (MacroRecorder.recording.value) MacroRecorder.onEvent(typeLabel, pkg, snippet)
+        if (typeLabel != null) {
+            val shouldRecord = typeLabel != "content" || (now - lastContentRecordAt > 500L)
+            if (shouldRecord) {
+                if (typeLabel == "content") lastContentRecordAt = now
+                val snippet = event.text.joinToString(" ").take(120)
+                    .ifBlank { event.contentDescription?.toString()?.take(120).orEmpty() }
+                ScreenWatcherState.record(display, typeLabel, pkg, snippet, if (typeLabel == "window") cls else "")
+                if (MacroRecorder.recording.value) MacroRecorder.onEvent(typeLabel, pkg, snippet)
+            }
         }
         if (display != Display.DEFAULT_DISPLAY && display >= 0) {
             lastEventAtOn[display] = now

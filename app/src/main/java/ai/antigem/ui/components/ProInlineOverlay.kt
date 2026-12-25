@@ -56,9 +56,8 @@ fun ProInlineOverlay(
     val scope = rememberCoroutineScope()
     val agent = activeAgent ?: AgentKind.AGY
     val cooldown = QuotaWatcher.remainingCooldownSeconds(agent)
-    val linkedRuns = remember(activeChatId) {
-        activeChatId?.let { SharedSessionStore.findByChat(it)?.runs?.size } ?: 1
-    }
+    val session = remember(activeChatId) { activeChatId?.let { SharedSessionStore.findByChat(it) } }
+    val linkedRuns = session?.runs?.size ?: 1
 
     var quotaHitAgent by remember { mutableStateOf<AgentKind?>(null) }
     LaunchedEffect(Unit) {
@@ -99,7 +98,6 @@ fun ProInlineOverlay(
         }
     }
 
-    val session = remember(activeChatId) { activeChatId?.let { SharedSessionStore.findByChat(it) } }
     if (session != null && session.runs.size > 1 && quotaHitAgent == null) {
         Surface(
             onClick = onOpenHub,

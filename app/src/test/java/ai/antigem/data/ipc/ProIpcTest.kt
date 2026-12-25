@@ -79,6 +79,7 @@ class ProIpcTest {
         val dir = kotlin.io.path.createTempDirectory("antipro_ipc_").toFile()
         ProEventBus.init(dir)
         ProEventBus.publish("build.done", "persisted_ok", "gradle")
+        Thread.sleep(80L)
         ProEventBus.clearForTests()
         ProEventBus.init(dir)
         val reloaded = ProEventBus.recent(5, "build.")

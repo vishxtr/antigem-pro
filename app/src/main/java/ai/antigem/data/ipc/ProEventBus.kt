@@ -30,11 +30,40 @@ object ProEventBus {
     private val history = ArrayDeque<Event>(MAX_HISTORY)
     private var logFile: File? = null
 
+    private val writeQueue = java.util.concurrent.LinkedBlockingQueue<String>(256)
+    private var writerStarted = false
+
     private val _events = MutableSharedFlow<Event>(
         replay = 0,
         extraBufferCapacity = 64
     )
     val events: SharedFlow<Event> = _events.asSharedFlow()
+
+    private fun startWriterIfNeeded() {
+        if (writerStarted) return
+        writerStarted = true
+        Thread({
+            var writesSinceTrim = 0
+            while (true) {
+                val line = runCatching { writeQueue.take() }.getOrNull() ?: continue
+                val f = synchronized(lock) { logFile } ?: continue
+                runCatching {
+                    f.appendText(line)
+                    writesSinceTrim++
+                    if (writesSinceTrim >= 64 && f.length() > 64_000L) {
+                        writesSinceTrim = 0
+                        val trimmed = synchronized(lock) {
+                            history.joinToString("\n") { "${it.seq}\t${it.ts}\t${it.topic}\t${it.source}\t${it.payload}" } + "\n"
+                        }
+                        f.writeText(trimmed)
+                    }
+                }
+            }
+        }, "antipro-ipc-log").apply {
+            isDaemon = true
+            start()
+        }
+    }
 
     fun init(homeDir: File) {
         synchronized(lock) {
@@ -57,6 +86,7 @@ object ProEventBus {
                     seqGen.set(maxSeq)
                 }
             }
+            startWriterIfNeeded()
         }
     }
 
@@ -74,15 +104,10 @@ object ProEventBus {
         synchronized(lock) {
             if (history.size >= MAX_HISTORY) history.removeFirst()
             history.addLast(ev)
-            logFile?.let { f ->
-                runCatching {
-                    f.appendText("${ev.seq}\t${ev.ts}\t${ev.topic}\t${ev.source}\t${ev.payload}\n")
-                    if (f.length() > 64_000L) {
-                        val trimmed = history.joinToString("\n") { "${it.seq}\t${it.ts}\t${it.topic}\t${it.source}\t${it.payload}" } + "\n"
-                        f.writeText(trimmed)
-                    }
-                }
-            }
+        }
+        // Never touch disk on the caller/main thread; skip high-frequency screen.content churn
+        if (cleanTopic != "screen.content" && logFile != null) {
+            writeQueue.offer("${ev.seq}\t${ev.ts}\t${ev.topic}\t${ev.source}\t${ev.payload}\n")
         }
         _events.tryEmit(ev)
         return ev
