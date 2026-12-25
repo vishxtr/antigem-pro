@@ -71,18 +71,27 @@ class FullDuplexBargeInMonitor(
         runCatching { rec.startRecording() }
 
         thread = Thread({
-            val buf = ShortArray(320) // 20 ms @ 16 kHz
-            while (running.get() && !fired.get()) {
-                val n = runCatching { rec.read(buf, 0, buf.size) }.getOrDefault(-1)
-                if (n <= 0) continue
-                val rms = ContinuousMicSession.computeRms(buf, n)
-                if (detector.onFrame(rms, System.currentTimeMillis())) {
-                    if (fired.compareAndSet(false, true)) {
-                        running.set(false)
-                        onBargeIn()
+            var triggered = false
+            try {
+                val buf = ShortArray(320) // 20 ms @ 16 kHz
+                while (running.get() && !fired.get()) {
+                    val n = runCatching { rec.read(buf, 0, buf.size) }.getOrDefault(-1)
+                    if (n <= 0) continue
+                    val rms = ContinuousMicSession.computeRms(buf, n)
+                    if (detector.onFrame(rms, System.currentTimeMillis())) {
+                        if (fired.compareAndSet(false, true)) {
+                            running.set(false)
+                            triggered = true
+                        }
+                        break
                     }
-                    break
                 }
+            } finally {
+                // Always release mic & communication mode BEFORE handing control back to SpeechRecognizer!
+                releaseRecorder()
+            }
+            if (triggered) {
+                onBargeIn()
             }
         }, "antipro-barge-in").apply {
             isDaemon = true
@@ -91,15 +100,29 @@ class FullDuplexBargeInMonitor(
         return true
     }
 
+    private fun releaseRecorder() {
+        val rec = synchronized(this) {
+            running.set(false)
+            val r = recorder
+            recorder = null
+            r
+        }
+        if (rec != null) {
+            runCatching { rec.stop() }
+            runCatching { rec.release() }
+        }
+        routeController.release()
+    }
+
     fun stop() {
         running.set(false)
-        thread?.interrupt()
-        thread = null
-        val rec = recorder
-        recorder = null
-        runCatching { rec?.stop() }
-        runCatching { rec?.release() }
-        routeController.release()
+        val t = synchronized(this) {
+            val prev = thread
+            thread = null
+            prev
+        }
+        t?.interrupt()
+        releaseRecorder()
     }
 
     /**

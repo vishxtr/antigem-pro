@@ -403,6 +403,9 @@ object JarvisController {
                                     JarvisVoice.stop()
                                     quietUntil = 0L
                                     listenAfterRequested = false
+                                    bargeInMonitor.stop()
+                                    // Give Android AudioFlinger ~120ms to free AudioRecord before SpeechRecognizer opens mic
+                                    delay(120)
                                     if (!listening.value) startListening(origin = Origin.FOLLOWUP)
                                 }
                             }
@@ -926,6 +929,7 @@ object JarvisController {
         if (listening.value) return true
         if (!hasMic()) { showNotice(L.jarvis.controller.allowTheMicrophoneFirst, "mic"); return false }
         JarvisVoice.stop()
+        bargeInMonitor.stop()
         quietUntil = 0L
         stopWake()
         synchronized(lock) {
