@@ -175,6 +175,7 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
         ai.antigem.data.jarvis.VoiceLexiconFixer.init(proHome)
         ai.antigem.data.pro.ProviderVault.init(this)
         ai.antigem.data.ipc.ProEventBus.init(proHome)
+        ai.antigem.data.pro.SwarmBoard.init(proHome)
         ai.antigem.data.ipc.UnixIpcServer.start(this)
         ai.antigem.data.ipc.ProCliShimBootstrap.ensureInstalledAsync(this)
         if (java.io.File(proHome, "antipro-state/manifest.json").isFile) {

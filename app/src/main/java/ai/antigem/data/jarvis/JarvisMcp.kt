@@ -2513,8 +2513,10 @@ object JarvisMcp {
             checkpoint = gitSnapshot.ifBlank { transcript.takeLast(1_500) }
         )
         if (openNew) {
-            JarvisController.vm.selectConversation(newTask.id)
-            JarvisController.vm.requestViewMode("CHAT")
+            withContext(Dispatchers.Main) {
+                JarvisController.vm.selectConversation(newTask.id)
+                JarvisController.vm.requestViewMode("CHAT")
+            }
         }
         return json(JSONObject().apply {
             put("shared_session_id", shared.id)

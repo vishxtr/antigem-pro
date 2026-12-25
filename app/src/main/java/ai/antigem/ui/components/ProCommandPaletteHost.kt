@@ -33,7 +33,17 @@ import ai.antigem.data.pro.SettingsProfiles
 import ai.antigem.data.teams.JarvisTeams
 import ai.antigem.data.teams.TeamCore
 import ai.antigem.domain.model.AgentKind
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * App-lived coroutine scope for bottom-sheet actions (handoff, profiles, skill sync).
+ * Prevents `LeftCompositionCancellationException` when a sheet dismisses immediately after tap.
+ */
+internal val proActionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 /**
  * AntiGem Pro quick command palette connecting CommandPaletteSheet to real one-tap actions:
@@ -55,7 +65,7 @@ fun ProCommandPaletteHost(
     onOpenThemes: () -> Unit
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val appCtx = remember(context) { context.applicationContext }
     val teamsPaused = TeamCore.company.value.paused
     var showHub by remember { mutableStateOf(false) }
     var hubTab by remember { mutableIntStateOf(0) }
@@ -78,9 +88,9 @@ fun ProCommandPaletteHost(
             add(
                 CommandPaletteAction(
                     id = "open_control_hub_agents",
-                    label = "Open Unified Control Hub",
+                    label = "Open Control Hub",
                     category = "Hub",
-                    hint = "Agents, quota order, shared session timeline",
+                    hint = "Agents, fallback order & Swarm board",
                     icon = Icons.Outlined.Dashboard
                 ) {
                     hubTab = 0
@@ -90,7 +100,7 @@ fun ProCommandPaletteHost(
             add(
                 CommandPaletteAction(
                     id = "open_control_hub_memory",
-                    label = "Shared Memory & RULES.md",
+                    label = "Shared Memory & Rules",
                     category = "Hub",
                     hint = "Shared across all 5 coding agents",
                     icon = Icons.Outlined.Memory
@@ -102,7 +112,7 @@ fun ProCommandPaletteHost(
             add(
                 CommandPaletteAction(
                     id = "open_control_hub_safety",
-                    label = "Token Savings, Profiles & Safety Log",
+                    label = "Savings, Profiles & Safety",
                     category = "Hub",
                     hint = TokenSavingsTracker.summaryText(),
                     icon = Icons.Outlined.Speed
@@ -115,24 +125,27 @@ fun ProCommandPaletteHost(
             if (!activeChatId.isNullOrBlank()) {
                 val targets = listOf(
                     AgentKind.OPENCODE to "OpenCode",
-                    AgentKind.AGY to "Antigravity",
-                    AgentKind.CLAUDE to "Claude Code",
+                    AgentKind.AGY to "AGY",
+                    AgentKind.CLAUDE to "Claude",
                     AgentKind.CODEX to "Codex",
-                    AgentKind.DSH to "DeepSeek Harness"
+                    AgentKind.DSH to "DSH"
                 )
                 targets.filter { (kind, _) -> kind != activeAgent }.forEach { (kind, label) ->
                     add(
                         CommandPaletteAction(
                             id = "handoff_${kind.name.lowercase()}",
-                            label = "Hand off chat to $label",
+                            label = "Switch → $label",
                             category = "Handoff",
-                            hint = "Keep session, memory, RULES.md & git diff",
+                            hint = "Keep session, memory & RULES.md",
                             icon = Icons.Outlined.SwapHoriz
                         ) {
-                            scope.launch {
+                            Toast.makeText(appCtx, "Switching to $label…", Toast.LENGTH_SHORT).show()
+                            proActionScope.launch {
                                 val msg = JarvisMcp.handoffFromUi(activeChatId, kind)
                                     .getOrElse { it.message ?: "Handoff failed" }
-                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                withContext(Dispatchers.Main) {
+                                    Toast.makeText(appCtx, msg, Toast.LENGTH_SHORT).show()
+                                }
                             }
                         }
                     )
@@ -148,10 +161,12 @@ fun ProCommandPaletteHost(
                         hint = profile.description,
                         icon = Icons.Outlined.Tune
                     ) {
-                        scope.launch {
-                            val msg = JarvisMcp.applyProfileFromUi(context, profile.id)
+                        proActionScope.launch {
+                            val msg = JarvisMcp.applyProfileFromUi(appCtx, profile.id)
                                 .getOrElse { it.message ?: "Profile failed" }
-                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            withContext(Dispatchers.Main) {
+                                Toast.makeText(appCtx, msg, Toast.LENGTH_SHORT).show()
+                            }
                         }
                     }
                 )
@@ -160,15 +175,17 @@ fun ProCommandPaletteHost(
             add(
                 CommandPaletteAction(
                     id = "sync_shared_skills",
-                    label = "Sync skills to all 5 agents",
+                    label = "Sync skills (all 5 agents)",
                     category = "Skills",
                     hint = "~/.agents/skills ↔ all CLIs",
                     icon = Icons.Outlined.Sync
                 ) {
-                    scope.launch {
-                        val msg = JarvisMcp.syncSharedSkillsFromUi(context)
+                    proActionScope.launch {
+                        val msg = JarvisMcp.syncSharedSkillsFromUi(appCtx)
                             .getOrElse { it.message ?: "Skill sync failed" }
-                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(appCtx, msg, Toast.LENGTH_SHORT).show()
+                        }
                     }
                 }
             )
@@ -216,10 +233,12 @@ fun ProCommandPaletteHost(
                     hint = "Roll back from Jarvis audit log",
                     icon = Icons.Outlined.Restore
                 ) {
-                    scope.launch {
-                        val msg = JarvisMcp.rollbackLastSettingsFromUi(context)
+                    proActionScope.launch {
+                        val msg = JarvisMcp.rollbackLastSettingsFromUi(appCtx)
                             .getOrElse { it.message ?: "Nothing to undo" }
-                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(appCtx, msg, Toast.LENGTH_SHORT).show()
+                        }
                     }
                 }
             )
@@ -234,6 +253,6 @@ fun ProCommandPaletteHost(
     CommandPaletteSheet(
         actions = actions,
         onDismiss = onDismiss,
-        placeholder = "Hub, switch agent, memory, profiles, skills…"
+        placeholder = "Search Hub, agents, memory…"
     )
 }

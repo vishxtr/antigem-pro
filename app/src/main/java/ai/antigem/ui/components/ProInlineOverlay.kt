@@ -160,11 +160,15 @@ fun ProInlineOverlay(
                     )
                     FilledTonalButton(
                         onClick = {
-                            scope.launch {
+                            val appCtx = context.applicationContext
+                            quotaHitAgent = null
+                            Toast.makeText(appCtx, "Switching to ${next.shortLabel()}…", Toast.LENGTH_SHORT).show()
+                            proActionScope.launch {
                                 val msg = JarvisMcp.handoffFromUi(activeChatId, next, "quota_exhausted")
                                     .getOrElse { it.message ?: "Handoff failed" }
-                                quotaHitAgent = null
-                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                    Toast.makeText(appCtx, msg, Toast.LENGTH_SHORT).show()
+                                }
                             }
                         }
                     ) {

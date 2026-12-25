@@ -47,7 +47,7 @@ class AudioRouteController(context: Context) {
             }
             val ok = target != null && runCatching { audioManager.setCommunicationDevice(target) }.getOrDefault(false)
             if (ok) {
-                when (target!!.type) {
+                when (target.type) {
                     AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "speaker"
                     AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "earpiece"
                     else -> "headset"

@@ -251,11 +251,15 @@ fun ControlHubSheet(
                                 if (!activeChatId.isNullOrBlank() && !isCurrent) {
                                     FilledTonalButton(
                                         onClick = {
-                                            scope.launch {
+                                            val appCtx = context.applicationContext
+                                            Toast.makeText(appCtx, "Switching to ${kind.displayName()}…", Toast.LENGTH_SHORT).show()
+                                            onDismiss()
+                                            proActionScope.launch {
                                                 val msg = JarvisMcp.handoffFromUi(activeChatId, kind, "hub_switch")
                                                     .getOrElse { it.message ?: "Handoff failed" }
-                                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                                onDismiss()
+                                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                                    Toast.makeText(appCtx, msg, Toast.LENGTH_SHORT).show()
+                                                }
                                             }
                                         }
                                     ) {
