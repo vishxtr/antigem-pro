@@ -93,6 +93,33 @@ object SharedMemoryStore {
         if (tokens.isEmpty()) {
             return pool.sortedWith(compareByDescending<MemoryItem> { it.pinned }.thenByDescending { it.updatedAt }).take(limit)
         }
+        if (AntiproRustCore.loaded && pool.size > 1) {
+            val tsv = buildString(pool.size * 96) {
+                for (item in pool) {
+                    val hay = "${item.key} ${item.content} ${item.scope}"
+                        .replace('\t', ' ').replace('\n', ' ').replace('\r', ' ')
+                    append(item.id).append('\t').append(hay).append('\n')
+                }
+            }
+            val rustBatch = AntiproRustCore.batchScoreMemoryOrNull(query, tsv, pool.size)
+            if (rustBatch != null) {
+                if (rustBatch.isBlank()) return emptyList()
+                val byId = pool.associateBy { it.id }
+                return rustBatch.lineSequence()
+                    .mapNotNull { line ->
+                        val tab = line.indexOf('\t')
+                        if (tab <= 0) return@mapNotNull null
+                        val id = line.substring(0, tab)
+                        val score = line.substring(tab + 1).toIntOrNull() ?: return@mapNotNull null
+                        val item = byId[id] ?: return@mapNotNull null
+                        item to (score + if (item.pinned) 2 else 0)
+                    }
+                    .sortedWith(compareByDescending<Pair<MemoryItem, Int>> { it.second }.thenByDescending { it.first.updatedAt })
+                    .take(limit)
+                    .map { it.first }
+                    .toList()
+            }
+        }
         return pool.mapNotNull { item ->
             val hay = "${item.key} ${item.content} ${item.scope}"
             val rustScore = AntiproRustCore.memoryScoreOrNull(query, hay)

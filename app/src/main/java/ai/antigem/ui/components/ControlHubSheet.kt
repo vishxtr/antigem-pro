@@ -588,6 +588,57 @@ fun ControlHubSheet(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     item {
+                        val rustVer = remember { ai.antigem.data.pro.AntiproRustCore.version() }
+                        val freeGb = remember {
+                            runCatching {
+                                val sf = android.os.StatFs(context.filesDir.absolutePath)
+                                String.format("%.1f GB free", sf.availableBytes / (1024.0 * 1024.0 * 1024.0))
+                            }.getOrDefault("unknown")
+                        }
+                        val droppedLow = remember(auditRefresh) { ai.antigem.data.ipc.ProEventBus.droppedCount() }
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Core & Security Status", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        Text(
+                                            "$rustVer · Keystore AES-GCM · Localhost-only HTTP",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            "Storage: $freeGb · IPC dropped(low): $droppedLow",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    androidx.compose.material3.Button(
+                                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                            containerColor = MaterialTheme.colorScheme.error,
+                                            contentColor = MaterialTheme.colorScheme.onError
+                                        ),
+                                        onClick = {
+                                            ai.antigem.data.ipc.ProEventBus.publish(
+                                                "kill.requested",
+                                                "user_control_hub_kill_switch",
+                                                "ui"
+                                            )
+                                            SettingsApprovalStore.revokeAll(context)
+                                            auditRefresh++
+                                            Toast.makeText(context, "Kill switch broadcast & grants revoked", Toast.LENGTH_SHORT).show()
+                                        }
+                                    ) { Text("STOP ALL", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                }
+                            }
+                        }
+                    }
+
+                    item {
                         var benchText by remember { mutableStateOf<String?>(null) }
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)),

@@ -55,17 +55,22 @@ fun ProInlineOverlay(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val agent = activeAgent ?: AgentKind.AGY
-    val cooldown = QuotaWatcher.remainingCooldownSeconds(agent)
+    val cooldown = remember(agent, activeChatId) { QuotaWatcher.remainingCooldownSeconds(agent) }
     val session = remember(activeChatId) { activeChatId?.let { SharedSessionStore.findByChat(it) } }
     val linkedRuns = session?.runs?.size ?: 1
 
     var quotaHitAgent by remember { mutableStateOf<AgentKind?>(null) }
     LaunchedEffect(Unit) {
         ProEventBus.events.collect { ev ->
-            if (ev.topic == "quota.hit") {
-                val name = ev.payload.substringBefore('|').uppercase()
-                val hitKind = runCatching { AgentKind.valueOf(name) }.getOrNull()
-                if (hitKind != null) quotaHitAgent = hitKind
+            when {
+                ev.topic == "quota.hit" -> {
+                    val name = ev.payload.substringBefore('|').uppercase()
+                    val hitKind = runCatching { AgentKind.valueOf(name) }.getOrNull()
+                    if (hitKind != null) quotaHitAgent = hitKind
+                }
+                ev.topic == "kill.requested" || ev.topic == "kill" -> {
+                    quotaHitAgent = null
+                }
             }
         }
     }

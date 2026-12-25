@@ -1,5 +1,7 @@
 package ai.antigem.data.ipc
 
+import ai.antigem.data.pro.AntiproRustCore
+import ai.antigem.data.pro.ToolOutputTrimmer
 import android.content.Context
 import android.net.LocalServerSocket
 import android.net.LocalSocket
@@ -17,10 +19,15 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * High-speed app-private Unix Domain Socket IPC server (`<files>/run/antipro-ipc.sock`).
  * Lets external CLI agents (agy, opencode, claude, codex, dsh) and bash scripts push/read
- * events and manage file leases over AF_UNIX JSONL without TCP loopback overhead.
- * Runs alongside the standard HTTP MCP bridge (1242/1243/8770) for full compatibility.
+ * events, manage file leases, and call Rust hot paths (`trim`, `redact`, `batch_pub`)
+ * over AF_UNIX JSONL without TCP loopback overhead.
+ *
+ * Hardening: owner-only 0600 socket permissions, bounded client cap, read timeout,
+ * and `req_id` correlation echoing.
  */
 object UnixIpcServer {
+    private const val MAX_CLIENTS = 16
+    private const val CLIENT_SO_TIMEOUT_MS = 30_000
     private val running = AtomicBoolean(false)
     private val connectedClients = AtomicInteger(0)
     private var serverSocket: LocalServerSocket? = null
@@ -49,6 +56,14 @@ object UnixIpcServer {
 
                 while (running.get()) {
                     val client = runCatching { server.accept() }.getOrNull() ?: break
+                    if (connectedClients.get() >= MAX_CLIENTS) {
+                        runCatching {
+                            PrintWriter(client.outputStream, true)
+                                .println(JSONObject().put("ok", false).put("error", "max_clients_reached"))
+                            client.close()
+                        }
+                        continue
+                    }
                     Thread({ handleClient(client) }, "antipro-ipc-client").apply {
                         isDaemon = true
                         start()
@@ -67,6 +82,7 @@ object UnixIpcServer {
         connectedClients.incrementAndGet()
         try {
             client.use { sock ->
+                runCatching { sock.soTimeout = CLIENT_SO_TIMEOUT_MS }
                 val reader = BufferedReader(InputStreamReader(sock.inputStream, Charsets.UTF_8))
                 val writer = PrintWriter(sock.outputStream, true)
                 var line = reader.readLine()
@@ -77,94 +93,136 @@ object UnixIpcServer {
                 }
             }
         } catch (_: Throwable) {
-            // Client disconnected
+            // Client disconnected or timed out
         } finally {
             connectedClients.decrementAndGet()
         }
     }
 
     /** Handles a single JSONL IPC command and returns a JSON response object. */
-    private fun dispatchLine(raw: String): JSONObject = runCatching {
-        val req = JSONObject(raw)
-        val cmd = req.optString("cmd").trim().lowercase()
-        val owner = req.optString("owner", "cli")
-        when (cmd) {
-            "ping", "status" -> JSONObject()
-                .put("ok", true)
-                .put("running", running.get())
-                .put("socket", socketPath)
-                .put("clients", connectedClients.get())
-                .put("events_total", ProEventBus.totalPublished())
-                .put("active_leases", FileLeaseManager.list().size)
-                .put("sdk", Build.VERSION.SDK_INT)
+    private fun dispatchLine(raw: String): JSONObject {
+        val reqId = runCatching { JSONObject(raw).optString("req_id") }.getOrDefault("")
+        val resp = runCatching {
+            val req = JSONObject(raw)
+            val cmd = req.optString("cmd").trim().lowercase()
+            val owner = req.optString("owner", "cli")
+            when (cmd) {
+                "ping", "status" -> JSONObject()
+                    .put("ok", true)
+                    .put("running", running.get())
+                    .put("socket", socketPath)
+                    .put("clients", connectedClients.get())
+                    .put("max_clients", MAX_CLIENTS)
+                    .put("events_total", ProEventBus.totalPublished())
+                    .put("events_dropped_low", ProEventBus.droppedCount())
+                    .put("active_leases", FileLeaseManager.list().size)
+                    .put("rust_core", AntiproRustCore.version())
+                    .put("sdk", Build.VERSION.SDK_INT)
 
-            "pub" -> {
-                val ev = ProEventBus.publish(
-                    topic = req.optString("topic", "general"),
-                    payload = req.optString("payload"),
-                    source = owner
-                )
-                JSONObject().put("ok", true).put("seq", ev.seq).put("topic", ev.topic)
-            }
-
-            "recent" -> {
-                val list = ProEventBus.recent(
-                    limit = req.optInt("limit", 15),
-                    topicPrefix = req.optString("topic")
-                )
-                val arr = JSONArray()
-                list.forEach { ev ->
-                    arr.put(
-                        JSONObject()
-                            .put("seq", ev.seq)
-                            .put("ts", ev.ts)
-                            .put("topic", ev.topic)
-                            .put("source", ev.source)
-                            .put("payload", ev.payload)
+                "pub" -> {
+                    val ev = ProEventBus.publish(
+                        topic = req.optString("topic", "general"),
+                        payload = req.optString("payload"),
+                        source = owner
                     )
+                    JSONObject().put("ok", true).put("seq", ev.seq).put("topic", ev.topic)
                 }
-                JSONObject().put("ok", true).put("events", arr)
-            }
 
-            "lock" -> {
-                val path = req.optString("path")
-                val ttlMs = req.optLong("ttl_seconds", 300L) * 1000L
-                when (val r = FileLeaseManager.acquire(path, owner, ttlMs)) {
-                    is FileLeaseManager.AcquireResult.Granted -> JSONObject()
-                        .put("ok", true)
-                        .put("granted", true)
-                        .put("path", r.lease.path)
-                        .put("expires_in", r.lease.remainingSeconds())
-                    is FileLeaseManager.AcquireResult.Conflict -> JSONObject()
-                        .put("ok", false)
-                        .put("granted", false)
-                        .put("holder", r.holder.owner)
-                        .put("expires_in", r.holder.remainingSeconds())
+                "batch_pub" -> {
+                    val items = req.optJSONArray("events") ?: JSONArray()
+                    var count = 0
+                    var lastSeq = 0L
+                    for (i in 0 until items.length().coerceAtMost(64)) {
+                        val obj = items.optJSONObject(i) ?: continue
+                        val ev = ProEventBus.publish(
+                            topic = obj.optString("topic", "general"),
+                            payload = obj.optString("payload"),
+                            source = obj.optString("owner", owner)
+                        )
+                        lastSeq = ev.seq
+                        count++
+                    }
+                    JSONObject().put("ok", true).put("published", count).put("last_seq", lastSeq)
                 }
-            }
 
-            "unlock" -> {
-                val released = FileLeaseManager.release(req.optString("path"), owner)
-                JSONObject().put("ok", true).put("released", released)
-            }
-
-            "locks" -> {
-                val arr = JSONArray()
-                FileLeaseManager.list().forEach { l ->
-                    arr.put(
-                        JSONObject()
-                            .put("path", l.path)
-                            .put("owner", l.owner)
-                            .put("expires_in", l.remainingSeconds())
+                "recent" -> {
+                    val list = ProEventBus.recent(
+                        limit = req.optInt("limit", 15),
+                        topicPrefix = req.optString("topic")
                     )
+                    val arr = JSONArray()
+                    list.forEach { ev ->
+                        arr.put(
+                            JSONObject()
+                                .put("seq", ev.seq)
+                                .put("ts", ev.ts)
+                                .put("topic", ev.topic)
+                                .put("source", ev.source)
+                                .put("payload", ev.payload)
+                        )
+                    }
+                    JSONObject().put("ok", true).put("events", arr)
                 }
-                JSONObject().put("ok", true).put("locks", arr)
-            }
 
-            else -> JSONObject().put("ok", false).put("error", "Unknown cmd: $cmd")
+                "trim" -> {
+                    val text = req.optString("text")
+                    val maxChars = req.optInt("max_chars", 24_000)
+                    JSONObject().put("ok", true).put("result", ToolOutputTrimmer.trim(text, maxChars))
+                }
+
+                "redact" -> {
+                    val text = req.optString("text")
+                    JSONObject().put("ok", true).put("result", ToolOutputTrimmer.scanAndRedactOutbound(text))
+                }
+
+                "kill" -> {
+                    val reason = req.optString("reason", "ipc_kill_request")
+                    val ev = ProEventBus.publish("kill.requested", reason, owner)
+                    JSONObject().put("ok", true).put("seq", ev.seq).put("topic", ev.topic)
+                }
+
+                "lock" -> {
+                    val path = req.optString("path")
+                    val ttlMs = req.optLong("ttl_seconds", 300L) * 1000L
+                    when (val r = FileLeaseManager.acquire(path, owner, ttlMs)) {
+                        is FileLeaseManager.AcquireResult.Granted -> JSONObject()
+                            .put("ok", true)
+                            .put("granted", true)
+                            .put("path", r.lease.path)
+                            .put("expires_in", r.lease.remainingSeconds())
+                        is FileLeaseManager.AcquireResult.Conflict -> JSONObject()
+                            .put("ok", false)
+                            .put("granted", false)
+                            .put("holder", r.holder.owner)
+                            .put("expires_in", r.holder.remainingSeconds())
+                    }
+                }
+
+                "unlock" -> {
+                    val released = FileLeaseManager.release(req.optString("path"), owner)
+                    JSONObject().put("ok", true).put("released", released)
+                }
+
+                "locks" -> {
+                    val arr = JSONArray()
+                    FileLeaseManager.list().forEach { l ->
+                        arr.put(
+                            JSONObject()
+                                .put("path", l.path)
+                                .put("owner", l.owner)
+                                .put("expires_in", l.remainingSeconds())
+                        )
+                    }
+                    JSONObject().put("ok", true).put("locks", arr)
+                }
+
+                else -> JSONObject().put("ok", false).put("error", "Unknown cmd: $cmd")
+            }
+        }.getOrElse {
+            JSONObject().put("ok", false).put("error", it.message ?: "invalid request")
         }
-    }.getOrElse {
-        JSONObject().put("ok", false).put("error", it.message ?: "invalid request")
+        if (reqId.isNotEmpty()) resp.put("req_id", reqId)
+        return resp
     }
 
     fun stop() {

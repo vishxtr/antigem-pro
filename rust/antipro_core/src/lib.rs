@@ -152,7 +152,7 @@ fn is_important_line(line: &str) -> bool {
 /// Raw C ABI entrypoints (easy to verify on host & call from JNI bridge).
 #[no_mangle]
 pub extern "C" fn antipro_version_c() -> *const c_char {
-    static VER: &[u8] = b"antipro_core 0.1.0 (rust)\0";
+    static VER: &[u8] = b"antipro_core 0.2.0 (rust)\0";
     VER.as_ptr() as *const c_char
 }
 
@@ -197,7 +197,7 @@ pub unsafe extern "C" fn Java_ai_antigem_data_pro_AntiproRustCore_nativeVersion(
     env: *mut JNIEnv,
     _class: *mut c_void,
 ) -> *mut c_void {
-    string_to_jstring(env, "antipro_core 0.1.0 (rust/arm64-v8a)")
+    string_to_jstring(env, "antipro_core 0.2.0 (rust/arm64-v8a/16kb)")
 }
 
 #[no_mangle]
@@ -512,6 +512,190 @@ pub unsafe extern "C" fn Java_ai_antigem_data_pro_AntiproRustCore_nativeOutlineR
     string_to_jstring(env, &res)
 }
 
+/// Token-diet tool output trimmer: preserves head, important error lines, and tail.
+/// Protects prompt-cache budget when shell/build/search outputs exceed `max_chars`.
+pub fn trim_tool_output(raw: &str, max_chars: usize) -> String {
+    let limit = max_chars.max(256);
+    if raw.len() <= limit {
+        return raw.to_string();
+    }
+    let lines: Vec<&str> = raw.lines().collect();
+    if lines.len() <= 12 {
+        let mut end = limit;
+        while end > 0 && !raw.is_char_boundary(end) {
+            end -= 1;
+        }
+        return format!("{}\n…[trimmed {} bytes]", &raw[..end], raw.len() - end);
+    }
+
+    let head_count = (lines.len() / 6).clamp(4, 15);
+    let tail_count = (lines.len() / 6).clamp(6, 20);
+    let mut out = String::with_capacity(limit + 256);
+
+    for line in &lines[..head_count] {
+        out.push_str(line);
+        out.push('\n');
+    }
+
+    let middle_end = lines.len().saturating_sub(tail_count);
+    let mut error_hits = 0usize;
+    let mut skipped = 0usize;
+    let mut middle_buf = String::new();
+    for line in &lines[head_count..middle_end] {
+        if is_important_line(line) && error_hits < 40 && middle_buf.len() < limit / 2 {
+            middle_buf.push_str(line);
+            middle_buf.push('\n');
+            error_hits += 1;
+        } else {
+            skipped += 1;
+        }
+    }
+    if skipped > 0 {
+        out.push_str(&format!("…[trimmed {} lines, kept {} error/status lines]…\n", skipped, error_hits));
+    }
+    out.push_str(&middle_buf);
+    for line in &lines[middle_end..] {
+        out.push_str(line);
+        out.push('\n');
+    }
+
+    if out.len() > limit {
+        let mut end = limit;
+        while end > 0 && !out.is_char_boundary(end) {
+            end -= 1;
+        }
+        out.truncate(end);
+        out.push_str("\n…[capped]");
+    }
+    out.trim_end().to_string()
+}
+
+/// Outbound cloud-request privacy/secret scanner: extends `redact_sensitive` with
+/// API-key prefixes (`sk-`, `ghp_`, `AIza`, `AKIA`), JWTs, and India Aadhaar 12-digit runs.
+pub fn scan_and_redact_outbound(input: &str) -> String {
+    let mut out = redact_sensitive(input);
+    if out.is_empty() {
+        return out;
+    }
+
+    // Mask well-known API key prefixes (length >= 16 token chars)
+    for prefix in ["sk-", "ghp_", "gho_", "ghu_", "AIza", "AKIA", "xoxb-", "xoxp-", "eyJ"] {
+        let mut from = 0usize;
+        while from < out.len() {
+            let Some(rel) = out[from..].find(prefix) else { break; };
+            let start = from + rel;
+            let end = out[start..]
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.'))
+                .map(|i| start + i)
+                .unwrap_or(out.len());
+            if end - start >= 16 {
+                out.replace_range(start..end, "[KEY_REDACTED]");
+                from = start + "[KEY_REDACTED]".len();
+            } else {
+                from = end.max(start + prefix.len());
+            }
+        }
+    }
+
+    // Mask standalone 12-digit Aadhaar-like numbers (with optional spaces: XXXX XXXX XXXX)
+    let lower = out.to_ascii_lowercase();
+    if lower.contains("aadhaar") || lower.contains("aadhar") || lower.contains("uid") {
+        let chars: Vec<char> = out.chars().collect();
+        let mut rebuilt = String::with_capacity(out.len());
+        let mut i = 0usize;
+        while i < chars.len() {
+            if chars[i].is_ascii_digit() {
+                let start = i;
+                let mut dcount = 0usize;
+                while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == ' ' || chars[i] == '-') {
+                    if chars[i].is_ascii_digit() {
+                        dcount += 1;
+                    }
+                    i += 1;
+                }
+                if dcount == 12 {
+                    rebuilt.push_str("[AADHAAR_REDACTED]");
+                } else {
+                    for &c in &chars[start..i] {
+                        rebuilt.push(c);
+                    }
+                }
+            } else {
+                rebuilt.push(chars[i]);
+                i += 1;
+            }
+        }
+        out = rebuilt;
+    }
+
+    out
+}
+
+/// Scores multiple `id\ttext` lines against `query` in ONE JNI call and returns
+/// descending `id\tscore` pairs (top `max_results`, positive scores only).
+pub fn batch_score_memory(query: &str, lines_tsv: &str, max_results: usize) -> String {
+    if query.trim().is_empty() || lines_tsv.trim().is_empty() {
+        return String::new();
+    }
+    let mut scored: Vec<(&str, i32)> = Vec::new();
+    for line in lines_tsv.lines() {
+        let Some((id, text)) = line.split_once('\t') else { continue; };
+        let s = memory_search_score(query, text);
+        if s > 0 {
+            scored.push((id, s));
+        }
+    }
+    scored.sort_by(|a, b| b.1.cmp(&a.1));
+    scored.truncate(max_results.max(1));
+    let mut out = String::with_capacity(scored.len() * 24);
+    for (id, s) in scored {
+        out.push_str(id);
+        out.push('\t');
+        out.push_str(&s.to_string());
+        out.push('\n');
+    }
+    out.trim_end().to_string()
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_ai_antigem_data_pro_AntiproRustCore_nativeTrimToolOutput(
+    env: *mut JNIEnv,
+    _class: *mut c_void,
+    raw: *mut c_void,
+    max_chars: c_int,
+) -> *mut c_void {
+    let r = jstring_to_string(env, raw);
+    let max = if max_chars <= 0 { 24_000 } else { max_chars as usize };
+    let res = trim_tool_output(&r, max);
+    string_to_jstring(env, &res)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_ai_antigem_data_pro_AntiproRustCore_nativeScanAndRedactOutbound(
+    env: *mut JNIEnv,
+    _class: *mut c_void,
+    input: *mut c_void,
+) -> *mut c_void {
+    let s = jstring_to_string(env, input);
+    let res = scan_and_redact_outbound(&s);
+    string_to_jstring(env, &res)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_ai_antigem_data_pro_AntiproRustCore_nativeBatchScoreMemory(
+    env: *mut JNIEnv,
+    _class: *mut c_void,
+    query: *mut c_void,
+    lines_tsv: *mut c_void,
+    max_results: c_int,
+) -> *mut c_void {
+    let q = jstring_to_string(env, query);
+    let lines = jstring_to_string(env, lines_tsv);
+    let max = if max_results <= 0 { 12 } else { max_results as usize };
+    let res = batch_score_memory(&q, &lines, max);
+    string_to_jstring(env, &res)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -565,4 +749,42 @@ mod tests {
         assert!(out.contains("L2: class AuthService"));
         assert!(out.contains("L3: fun refreshToken"));
     }
+
+    #[test]
+    fn trims_large_tool_output_preserving_errors() {
+        let mut raw = String::new();
+        for i in 0..200 {
+            if i == 100 {
+                raw.push_str("e: MainActivity.kt:42 Unresolved reference boom\n");
+            } else {
+                raw.push_str(&format!("line {} normal compiler output padding text\n", i));
+            }
+        }
+        let trimmed = trim_tool_output(&raw, 1200);
+        assert!(trimmed.len() <= 1300);
+        assert!(trimmed.contains("Unresolved reference boom"));
+        assert!(trimmed.contains("trimmed"));
+    }
+
+    #[test]
+    fn scans_outbound_keys_and_aadhaar() {
+        let s = scan_and_redact_outbound(
+            "key sk-ant1234567890abcdef token ghp_1234567890abcdefghij aadhaar 1234 5678 9012"
+        );
+        assert!(!s.contains("sk-ant1234567890abcdef"));
+        assert!(!s.contains("ghp_1234567890abcdefghij"));
+        assert!(!s.contains("1234 5678 9012"));
+        assert!(s.contains("[KEY_REDACTED]"));
+        assert!(s.contains("[AADHAAR_REDACTED]"));
+    }
+
+    #[test]
+    fn batch_scores_and_sorts_memory() {
+        let tsv = "m1\tdark theme color\nm2\tai.antipro signing keystore cert\nm3\tkeystore backup\n";
+        let res = batch_score_memory("signing keystore", tsv, 2);
+        let first_line = res.lines().next().unwrap_or("");
+        assert!(first_line.starts_with("m2\t"));
+        assert_eq!(res.lines().count(), 2);
+    }
 }
+

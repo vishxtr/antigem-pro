@@ -19,6 +19,9 @@ object AntiproRustCore {
     @JvmStatic private external fun nativeMemoryScore(query: String, text: String): Int
     @JvmStatic private external fun nativeOutlineCode(content: String, maxSymbols: Int): String
     @JvmStatic private external fun nativeOutlineRepo(rootDir: String, filter: String, maxFiles: Int, maxSymbols: Int): String
+    @JvmStatic private external fun nativeTrimToolOutput(raw: String, maxChars: Int): String
+    @JvmStatic private external fun nativeScanAndRedactOutbound(input: String): String
+    @JvmStatic private external fun nativeBatchScoreMemory(query: String, linesTsv: String, maxResults: Int): String
 
     fun version(): String =
         if (!loaded) "kotlin-fallback" else runCatching { nativeVersion() }.getOrDefault("kotlin-fallback")
@@ -40,4 +43,14 @@ object AntiproRustCore {
 
     fun outlineRepoOrNull(rootDir: String, filter: String = "", maxFiles: Int = 60, maxSymbols: Int = 25): String? =
         if (!loaded) null else runCatching { nativeOutlineRepo(rootDir, filter, maxFiles, maxSymbols) }.getOrNull()
+
+    fun trimToolOutputOrNull(raw: String, maxChars: Int = 24_000): String? =
+        if (!loaded) null else runCatching { nativeTrimToolOutput(raw, maxChars) }.getOrNull()
+
+    fun scanAndRedactOutboundOrNull(input: String): String? =
+        if (!loaded) null else runCatching { nativeScanAndRedactOutbound(input) }.getOrNull()
+
+    fun batchScoreMemoryOrNull(query: String, linesTsv: String, maxResults: Int = 12): String? =
+        if (!loaded) null else runCatching { nativeBatchScoreMemory(query, linesTsv, maxResults) }.getOrNull()
 }
+
