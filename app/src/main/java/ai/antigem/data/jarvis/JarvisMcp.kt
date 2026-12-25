@@ -909,7 +909,7 @@ object JarvisMcp {
                 }
                 "jarvis_task_open" -> {
                     val t = JarvisTasks.find(args.optString("id").trim()) ?: return error("No task with that id.")
-                    vm.selectConversation(t.id)
+                    vm.selectConversation(t.id, t.agent)
                     vm.requestViewMode("CHAT")
                     text("Showing ${t.title}.")
                 }
@@ -977,7 +977,7 @@ object JarvisMcp {
                 }
                 "jarvis_open_chat" -> {
                     val id = args.optString("id").ifBlank { return error("id is required") }
-                    JarvisController.vm.selectConversation(id)
+                    JarvisController.vm.selectConversation(id, JarvisController.agentOfChat(id))
                     JarvisController.vm.requestViewMode("CHAT")
                     text("Opened the chat.")
                 }
@@ -1520,7 +1520,7 @@ object JarvisMcp {
         JarvisManagers.resetNudges(caller)
         if (args.optBoolean("open")) {
             delay(2500)
-            vm.selectConversation(t.id)
+            vm.selectConversation(t.id, t.agent)
             vm.requestViewMode("CHAT")
         }
         return json(JSONObject().put("task_id", t.id).put("title", t.title).put("agent", agent.name.lowercase()).put("status", "started")
@@ -2511,7 +2511,7 @@ object JarvisMcp {
         )
         if (openNew) {
             withContext(Dispatchers.Main) {
-                JarvisController.vm.selectConversation(newTask.id)
+                JarvisController.vm.selectConversation(newTask.id, targetAgent)
                 JarvisController.vm.requestViewMode("CHAT")
             }
         }

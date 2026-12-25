@@ -1795,7 +1795,11 @@ object JarvisController {
     fun agentOfChat(id: String): AgentKind =
         JarvisTasks.find(id)?.takeIf { it.id == id }?.agent
             ?: vm.allConversations.value.find { it.id == id }?.agent
-            ?: if (JarvisPreferences.isJarvisChat(id) && JarvisPreferences.currentChatId.value == id) (JarvisPreferences.agentKind ?: AgentKind.AGY) else AgentKind.AGY
+            ?: ai.antigem.data.pro.SharedSessionStore.findByChat(id)
+                ?.runs?.lastOrNull { it.chatId == id }?.agent
+            ?: if (id.startsWith("ses_")) AgentKind.OPENCODE
+            else if (JarvisPreferences.isJarvisChat(id) && JarvisPreferences.currentChatId.value == id) (JarvisPreferences.agentKind ?: AgentKind.AGY)
+            else AgentKind.AGY
 
     /** Sends [text] to an existing chat by id; the chat becomes a watched task. Does not change the chat on screen. */
     suspend fun sendToChat(id: String, text: String, owner: String = JarvisManagers.VOICE): String {

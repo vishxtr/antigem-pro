@@ -227,7 +227,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private fun agentOf(conversationId: String): AgentKind =
         allConversations.value.find { it.id == conversationId }?.agent
             ?: store.currentConversation.value?.takeIf { it.id == conversationId }?.agent
-            ?: AgentKind.AGY
+            ?: ai.antigem.data.jarvis.JarvisTasks.find(conversationId)?.agent
+            ?: ai.antigem.data.pro.SharedSessionStore.findByChat(conversationId)
+                ?.runs?.lastOrNull { it.chatId == conversationId }?.agent
+            ?: if (conversationId.startsWith("ses_")) AgentKind.OPENCODE else AgentKind.AGY
 
     private fun claudeNotSupported(action: String) {
         ai.antigem.ui.components.AppToastHelper.showToast(L.chat.viewModel.actionIsNotAvailableInClaude(action), ai.antigem.ui.components.ChatToastType.INFO)
