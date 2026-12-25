@@ -75,11 +75,15 @@ fun ProInlineOverlay(
         }
     }
 
-    // Compact Live Agent + Status Pill beside Bolt button
+    // Compact Live Agent + Shared-Session Pill beside Bolt button (single non-overlapping chip)
+    val chainHint = if (session != null && session.runs.size > 1) {
+        val lastTwo = session.runs.takeLast(2).joinToString("→") { it.agent.shortLabel() }
+        " · $lastTwo (${session.runs.size})"
+    } else ""
     Surface(
         onClick = onOpenHub,
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
         tonalElevation = 2.dp,
         shadowElevation = 2.dp,
         modifier = belowHeader
@@ -91,36 +95,17 @@ fun ProInlineOverlay(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
         ) {
             Text(
-                text = agent.shortLabel() + if (linkedRuns > 1) " · ${linkedRuns}" else "",
+                text = agent.shortLabel() + chainHint,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 color = if (cooldown > 0L) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
             )
             if (cooldown > 0L) {
                 Spacer(Modifier.width(4.dp))
                 Text("${cooldown}s", fontSize = 10.sp, color = MaterialTheme.colorScheme.error)
             }
-        }
-    }
-
-    if (session != null && session.runs.size > 1 && quotaHitAgent == null) {
-        Surface(
-            onClick = onOpenHub,
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.88f),
-            modifier = belowHeader
-                .align(Alignment.TopEnd)
-                .padding(top = 42.dp, end = 12.dp)
-        ) {
-            Text(
-                text = session.runs.takeLast(4).joinToString(" → ") { it.agent.shortLabel() },
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-            )
         }
     }
 

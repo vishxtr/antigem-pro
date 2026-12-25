@@ -49,7 +49,7 @@ object HandoffPacketBuilder {
             rows = headerRows
         )
 
-        val compact = buildString {
+        val rawCompact = buildString {
             appendLine(metaToon)
             appendLine("RULE: resume without redoing finished work; inspect files first.")
             if (input.originalGoal.isNotBlank()) {
@@ -71,6 +71,7 @@ object HandoffPacketBuilder {
                 appendLine(trimmedTranscript)
             }
         }.trim()
+        val compact = ToolOutputTrimmer.scanAndRedactOutbound(rawCompact)
 
         val rawEstimate = (
             input.originalGoal.length +

@@ -171,16 +171,19 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
         ai.antigem.data.pro.SharedMemoryStore.init(proHome)
         ai.antigem.data.pro.QuotaWatcher.init(this)
         ai.antigem.data.pro.SettingsApprovalStore.init(this)
-        ai.antigem.data.automation.UiMacroStore.init(proHome)
-        ai.antigem.data.jarvis.VoiceLexiconFixer.init(proHome)
         ai.antigem.data.pro.ProviderVault.init(this)
         ai.antigem.data.ipc.ProEventBus.init(proHome)
-        ai.antigem.data.pro.SwarmBoard.init(proHome)
         ai.antigem.data.ipc.UnixIpcServer.start(this)
+        // Defer non-critical disk reads off cold-start main thread for faster TTID
+        Thread({
+            runCatching { ai.antigem.data.pro.SwarmBoard.init(proHome) }
+            runCatching { ai.antigem.data.automation.UiMacroStore.init(proHome) }
+            runCatching { ai.antigem.data.jarvis.VoiceLexiconFixer.init(proHome) }
+            if (java.io.File(proHome, "antipro-state/manifest.json").isFile) {
+                ai.antigem.data.ipc.ProEventBus.publish("backup.available", "$proHome/antipro-state", "sync")
+            }
+        }, "antipro-lazy-init").apply { isDaemon = true; start() }
         ai.antigem.data.ipc.ProCliShimBootstrap.ensureInstalledAsync(this)
-        if (java.io.File(proHome, "antipro-state/manifest.json").isFile) {
-            ai.antigem.data.ipc.ProEventBus.publish("backup.available", "$proHome/antipro-state", "sync")
-        }
         // auto-extract bundled AntiGem Pro skills into ~/.agents/skills and sync across all 5 agents
         ai.antigem.data.local.ProSkillsBootstrap.ensureExtractedAsync(this)
     }

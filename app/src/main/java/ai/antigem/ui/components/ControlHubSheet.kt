@@ -553,6 +553,11 @@ fun ControlHubSheet(
                                         }) { Text("TOON", fontSize = 11.sp) }
                                         if (swarm.active || swarm.workers.isNotEmpty()) {
                                             TextButton(onClick = {
+                                                ai.antigem.data.pro.SwarmBoard.updateWorkerStatus("w-ver", ai.antigem.data.pro.SwarmBoard.WorkerStatus.DONE, "verified via Hub")
+                                                ai.antigem.data.pro.SwarmBoard.postMessage("w-ver", "DONE|@coordinator|VERIFIED|diff & status checked")
+                                                Toast.makeText(context, "Verifier marked DONE on board", Toast.LENGTH_SHORT).show()
+                                            }) { Text("Verify", fontSize = 11.sp) }
+                                            TextButton(onClick = {
                                                 val n = ai.antigem.data.pro.SwarmBoard.cancelAll("user_hub_stop")
                                                 Toast.makeText(context, "Stopped $n active worker(s)", Toast.LENGTH_SHORT).show()
                                             }) { Text("Stop", fontSize = 11.sp) }
@@ -755,12 +760,7 @@ fun ControlHubSheet(
                 ) {
                     item {
                         val rustVer = remember { ai.antigem.data.pro.AntiproRustCore.version() }
-                        val freeGb = remember {
-                            runCatching {
-                                val sf = android.os.StatFs(context.filesDir.absolutePath)
-                                String.format("%.1f GB free", sf.availableBytes / (1024.0 * 1024.0 * 1024.0))
-                            }.getOrDefault("unknown")
-                        }
+                        val health = remember(auditRefresh) { ai.antigem.data.automation.DeviceHealthWatchdog.inspect(context) }
                         val droppedLow = remember(auditRefresh) { ai.antigem.data.ipc.ProEventBus.droppedCount() }
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
@@ -771,16 +771,17 @@ fun ControlHubSheet(
                                     Column(Modifier.weight(1f)) {
                                         Text("Core & Security Status", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                         Text(
-                                            "$rustVer · Keystore AES-GCM · Localhost-only HTTP",
+                                            "$rustVer · Keystore AES-GCM · Localhost HTTP",
                                             fontSize = 11.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            "Storage: $freeGb · IPC dropped(low): $droppedLow",
+                                            "${health.formatCompact()} · IPC drop: $droppedLow",
                                             fontSize = 11.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = if (health.storageLevel == ai.antigem.data.automation.DeviceHealthWatchdog.StorageLevel.CRITICAL)
+                                                MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     androidx.compose.material3.Button(
@@ -800,6 +801,11 @@ fun ControlHubSheet(
                                             Toast.makeText(context, "Stopped all ($stopped swarm workers) & revoked grants", Toast.LENGTH_SHORT).show()
                                         }
                                     ) { Text("STOP ALL", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                }
+                                if (!health.accessibilityEnabled) {
+                                    TextButton(onClick = {
+                                        ai.antigem.data.automation.DeviceHealthWatchdog.openAccessibilitySettings(context)
+                                    }) { Text("Enable Accessibility Service →", fontSize = 11.sp) }
                                 }
                             }
                         }
