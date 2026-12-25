@@ -220,6 +220,7 @@ object JarvisController {
     private val askMutex = Mutex()
     private val androidStt by lazy { AndroidSpeechTranscriber(app) { JarvisPreferences.sttLanguage.value } }
     private val wakeStt by lazy { AndroidSpeechTranscriber(app) { JarvisPreferences.sttLanguage.value } }
+    private val bargeInMonitor by lazy { ai.antigem.data.voice.FullDuplexBargeInMonitor(app) }
     /** The chosen dictation failed: the device recognizer is used until the next start of the app. */
     @Volatile private var sttFallback = false
     @Volatile private var wakeRunning = false
@@ -388,6 +389,27 @@ object JarvisController {
                 }
                 if (p != _phase.value) _phase.value = p
                 if (enabled) {
+                    val wantBargeIn = ai.antigem.data.voice.FullDuplexBargeInMonitor.enabled &&
+                        JarvisPreferences.voiceAssistant.value &&
+                        inConversation &&
+                        JarvisVoice.speaking.value &&
+                        !listening.value &&
+                        hasMic()
+                    if (wantBargeIn) {
+                        if (!bargeInMonitor.isRunning()) {
+                            bargeInMonitor.start(preferSpeaker = true) {
+                                ai.antigem.data.ipc.ProEventBus.publish("jarvis.barge_in", "mid_speech_interrupt", "voice")
+                                scope.launch(Dispatchers.Main) {
+                                    JarvisVoice.stop()
+                                    quietUntil = 0L
+                                    listenAfterRequested = false
+                                    if (!listening.value) startListening(origin = Origin.FOLLOWUP)
+                                }
+                            }
+                        }
+                    } else if (bargeInMonitor.isRunning()) {
+                        bargeInMonitor.stop()
+                    }
                     if (wasSpeaking && !speaking) speakEndedAt = System.currentTimeMillis()
                     wasSpeaking = speaking
                     // follow-up: listen again after Jarvis finished talking

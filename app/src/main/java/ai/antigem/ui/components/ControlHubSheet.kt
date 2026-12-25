@@ -807,6 +807,31 @@ fun ControlHubSheet(
                                         ai.antigem.data.automation.DeviceHealthWatchdog.openAccessibilitySettings(context)
                                     }) { Text("Enable Accessibility Service →", fontSize = 11.sp) }
                                 }
+                                var bargeInOn by remember { mutableStateOf(ai.antigem.data.voice.FullDuplexBargeInMonitor.enabled) }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        "Continuous talk barge-in (interrupt mid-speech)",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Switch(
+                                        checked = bargeInOn,
+                                        onCheckedChange = {
+                                            bargeInOn = it
+                                            ai.antigem.data.voice.FullDuplexBargeInMonitor.enabled = it
+                                            Toast.makeText(
+                                                context,
+                                                if (it) "Full-duplex barge-in ON" else "Full-duplex barge-in OFF",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
