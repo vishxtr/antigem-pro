@@ -647,7 +647,7 @@ internal fun ArchiveSheet(entry: ExplorerEntry, onExtractHere: () -> Unit, onExt
             }
             Spacer(Modifier.height(8.dp))
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(entries.orEmpty()) { a ->
+                items(entries.orEmpty(), key = { it.name }) { a ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         val depth = a.name.trimEnd('/').count { it == '/' }
                         Spacer(Modifier.width((depth * 12).coerceAtMost(72).dp))

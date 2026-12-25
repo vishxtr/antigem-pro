@@ -122,6 +122,8 @@ data class CompanySettings(
     val routinesOn: Boolean = true,
     /** A run missed while AntiGem was closed: false = skip it; true = run the newest once when AntiGem is running again (≤ 12 h late). */
     val catchUpMissed: Boolean = false,
+    /** Opt-in: automatically continue held work left from before AntiGem closed instead of waiting for manual Continue/Drop. */
+    val autoResumeHeld: Boolean = false,
     /** One notification at a time of day with what happened since the last one (off unless the user turns it on). */
     val morning: MorningSummary = MorningSummary(),
     val createdAt: Long = System.currentTimeMillis(),

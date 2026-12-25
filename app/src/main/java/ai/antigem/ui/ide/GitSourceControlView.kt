@@ -560,7 +560,7 @@ fun GitSourceControlView(
                     }
 
                     if (stagedExpanded) {
-                        items(staged) { file ->
+                        items(staged, key = { "s:" + it.path }) { file ->
                             GitFileRow(
                                 file = file,
                                 onClick = { onOpenFileDiff(file.path, true) },
@@ -614,7 +614,7 @@ fun GitSourceControlView(
                     }
 
                     if (changesExpanded) {
-                        items(unstaged) { file ->
+                        items(unstaged, key = { "u:" + it.path }) { file ->
                             GitFileRow(
                                 file = file,
                                 onClick = { onOpenFileDiff(file.path, false) },
@@ -671,7 +671,7 @@ fun GitSourceControlView(
                     }
 
                     if (untrackedExpanded) {
-                        items(untracked) { file ->
+                        items(untracked, key = { "n:" + it.path }) { file ->
                             GitFileRow(
                                 file = file,
                                 onClick = { onOpenFileDiff(file.path, false) },
@@ -730,7 +730,7 @@ fun GitSourceControlView(
                 }
 
                 if (historyExpanded) {
-                    items(commitLogs) { commit ->
+                    items(commitLogs, key = { "c:" + it.hash }) { commit ->
                         val isExpanded = expandedCommitHash == commit.hash
                         val details = commitDetailsCache[commit.hash]
                         val isLoadingDetails = loadingCommitHash == commit.hash

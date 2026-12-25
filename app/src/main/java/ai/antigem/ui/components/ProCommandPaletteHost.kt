@@ -1,0 +1,239 @@
+package ai.antigem.ui.components
+
+import android.widget.Toast
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PauseCircle
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.StickyNote2
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import ai.antigem.data.automation.TokenSavingsTracker
+import ai.antigem.data.jarvis.JarvisMcp
+import ai.antigem.data.pro.SettingsProfiles
+import ai.antigem.data.teams.JarvisTeams
+import ai.antigem.data.teams.TeamCore
+import ai.antigem.domain.model.AgentKind
+import kotlinx.coroutines.launch
+
+/**
+ * AntiGem Pro quick command palette connecting CommandPaletteSheet to real one-tap actions:
+ * Unified Control Hub, mid-task cross-agent handoff, shared memory/rules, token savings,
+ * profiles, universal shared-skills sync, Teams controls, and fast navigation.
+ */
+@Composable
+fun ProCommandPaletteHost(
+    activeChatId: String?,
+    activeAgent: AgentKind?,
+    onDismiss: () -> Unit,
+    onOpenIde: () -> Unit,
+    onOpenTerminal: () -> Unit,
+    onOpenBrowser: () -> Unit,
+    onOpenNotes: (() -> Unit)?,
+    onOpenFiles: (() -> Unit)?,
+    onOpenSettings: () -> Unit,
+    onOpenJarvisSettings: () -> Unit,
+    onOpenThemes: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val teamsPaused = TeamCore.company.value.paused
+    var showHub by remember { mutableStateOf(false) }
+    var hubTab by remember { mutableIntStateOf(0) }
+
+    if (showHub) {
+        ControlHubSheet(
+            activeChatId = activeChatId,
+            activeAgent = activeAgent,
+            initialTab = hubTab,
+            onDismiss = {
+                showHub = false
+                onDismiss()
+            }
+        )
+        return
+    }
+
+    val actions = remember(activeChatId, activeAgent, teamsPaused) {
+        buildList {
+            add(
+                CommandPaletteAction(
+                    id = "open_control_hub_agents",
+                    label = "Open Unified Control Hub",
+                    category = "Hub",
+                    hint = "Agents, quota order, shared session timeline",
+                    icon = Icons.Outlined.Dashboard
+                ) {
+                    hubTab = 0
+                    showHub = true
+                }
+            )
+            add(
+                CommandPaletteAction(
+                    id = "open_control_hub_memory",
+                    label = "Shared Memory & RULES.md",
+                    category = "Hub",
+                    hint = "Shared across all 5 coding agents",
+                    icon = Icons.Outlined.Memory
+                ) {
+                    hubTab = 1
+                    showHub = true
+                }
+            )
+            add(
+                CommandPaletteAction(
+                    id = "open_control_hub_safety",
+                    label = "Token Savings, Profiles & Safety Log",
+                    category = "Hub",
+                    hint = TokenSavingsTracker.summaryText(),
+                    icon = Icons.Outlined.Speed
+                ) {
+                    hubTab = 2
+                    showHub = true
+                }
+            )
+
+            if (!activeChatId.isNullOrBlank()) {
+                val targets = listOf(
+                    AgentKind.OPENCODE to "OpenCode",
+                    AgentKind.AGY to "Antigravity",
+                    AgentKind.CLAUDE to "Claude Code",
+                    AgentKind.CODEX to "Codex",
+                    AgentKind.DSH to "DeepSeek Harness"
+                )
+                targets.filter { (kind, _) -> kind != activeAgent }.forEach { (kind, label) ->
+                    add(
+                        CommandPaletteAction(
+                            id = "handoff_${kind.name.lowercase()}",
+                            label = "Hand off chat to $label",
+                            category = "Handoff",
+                            hint = "Keep session, memory, RULES.md & git diff",
+                            icon = Icons.Outlined.SwapHoriz
+                        ) {
+                            scope.launch {
+                                val msg = JarvisMcp.handoffFromUi(activeChatId, kind)
+                                    .getOrElse { it.message ?: "Handoff failed" }
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    )
+                }
+            }
+
+            SettingsProfiles.builtIn.forEach { profile ->
+                add(
+                    CommandPaletteAction(
+                        id = "profile_${profile.id}",
+                        label = "Profile: ${profile.name}",
+                        category = "Profiles",
+                        hint = profile.description,
+                        icon = Icons.Outlined.Tune
+                    ) {
+                        scope.launch {
+                            val msg = JarvisMcp.applyProfileFromUi(context, profile.id)
+                                .getOrElse { it.message ?: "Profile failed" }
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                )
+            }
+
+            add(
+                CommandPaletteAction(
+                    id = "sync_shared_skills",
+                    label = "Sync skills to all 5 agents",
+                    category = "Skills",
+                    hint = "~/.agents/skills ↔ all CLIs",
+                    icon = Icons.Outlined.Sync
+                ) {
+                    scope.launch {
+                        val msg = JarvisMcp.syncSharedSkillsFromUi(context)
+                            .getOrElse { it.message ?: "Skill sync failed" }
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            )
+
+            add(
+                CommandPaletteAction(
+                    id = "teams_deploy_omega_squad",
+                    label = "Deploy Omega Squad (6 agents)",
+                    category = "Teams",
+                    hint = "Aria, Dex, Nova, Vance, Echo & Sage",
+                    icon = Icons.Outlined.Groups
+                ) {
+                    val msg = JarvisTeams.applyBlueprint(context)
+                        .getOrElse { it.message ?: "Blueprint failed" }
+                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                }
+            )
+
+            add(
+                CommandPaletteAction(
+                    id = "teams_toggle_pause",
+                    label = if (teamsPaused) "Resume all Teams" else "Pause all Teams",
+                    category = "Teams",
+                    hint = if (teamsPaused) "Restart autonomous turns" else "Hold all team work",
+                    icon = if (teamsPaused) Icons.Outlined.PlayCircle else Icons.Outlined.PauseCircle
+                ) {
+                    val msg = JarvisTeams.setPaused(!teamsPaused)
+                        .getOrElse { it.message ?: "Teams not ready" }
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                }
+            )
+
+            add(CommandPaletteAction("nav_ide", "Open IDE / Code Editor", "Jump", "", Icons.Outlined.Code, onOpenIde))
+            add(CommandPaletteAction("nav_terminal", "Open Linux Terminal", "Jump", "", Icons.Outlined.Terminal, onOpenTerminal))
+            add(CommandPaletteAction("nav_browser", "Open Built-in Browser", "Jump", "", Icons.Outlined.Language, onOpenBrowser))
+            onOpenNotes?.let { add(CommandPaletteAction("nav_notes", "Open Notes", "Jump", "", Icons.Outlined.StickyNote2, it)) }
+            onOpenFiles?.let { add(CommandPaletteAction("nav_files", "Open Files", "Jump", "", Icons.Outlined.Folder, it)) }
+            add(CommandPaletteAction("nav_themes", "Themes & Appearance", "Customize", "", Icons.Outlined.Palette, onOpenThemes))
+            add(CommandPaletteAction("nav_jarvis", "Jarvis Voice & Control Settings", "Settings", "", Icons.Outlined.Tune, onOpenJarvisSettings))
+            add(
+                CommandPaletteAction(
+                    id = "undo_last_setting",
+                    label = "Undo last setting change",
+                    category = "Settings",
+                    hint = "Roll back from Jarvis audit log",
+                    icon = Icons.Outlined.Restore
+                ) {
+                    scope.launch {
+                        val msg = JarvisMcp.rollbackLastSettingsFromUi(context)
+                            .getOrElse { it.message ?: "Nothing to undo" }
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            )
+            add(CommandPaletteAction("nav_teams_info", "Teams Status Summary", "Teams", "Show active members & tasks", Icons.Outlined.Groups) {
+                val summary = JarvisTeams.overview().lineSequence().take(3).joinToString(" · ")
+                Toast.makeText(context, summary, Toast.LENGTH_LONG).show()
+            })
+            add(CommandPaletteAction("nav_settings", "All Settings", "Settings", "", Icons.Outlined.Settings, onOpenSettings))
+        }
+    }
+
+    CommandPaletteSheet(
+        actions = actions,
+        onDismiss = onDismiss,
+        placeholder = "Hub, switch agent, memory, profiles, skills…"
+    )
+}

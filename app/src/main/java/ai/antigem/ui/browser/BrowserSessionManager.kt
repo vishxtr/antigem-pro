@@ -1393,6 +1393,45 @@ class BrowserSessionManager private constructor() {
     }
 
     /**
+     * Frees WebView memory for idle background tabs when Android signals memory pressure.
+     * Tabs stay in the tab switcher with their url/title/preview preserved and reload
+     * automatically when opened again via [ensureWebViewAttached] -> [createWebView].
+     */
+    fun hibernateBackgroundTabs(keepCount: Int = 2): Int {
+        val candidates = tabs.filter { tab ->
+            tab.id != activeTabId &&
+                tab.webView != null &&
+                !tab.isOnScreen &&
+                !tab.aiLocked &&
+                !tab.aiBusy &&
+                !tab.agentLocked &&
+                !tab.agentInputLock &&
+                !tab.isLoading &&
+                !tab.isDevToolsEnabled &&
+                tab.pendingDialog == null
+        }
+        if (candidates.size <= keepCount) return 0
+        val toHibernate = candidates.take(candidates.size - keepCount)
+        mainHandler.post {
+            toHibernate.forEach { tab ->
+                val wv = tab.webView ?: return@forEach
+                try {
+                    tab.scrollY = wv.scrollY
+                    cancelUserFileChooserFor(wv)
+                    wv.stopLoading()
+                    wv.onPause()
+                    (wv.parent as? ViewGroup)?.removeView(wv)
+                    wv.destroy()
+                    tab.webView = null
+                } catch (e: Exception) {
+                    Log.w(TAG, "Error hibernating WebView for tab ${tab.id}", e)
+                }
+            }
+        }
+        return toHibernate.size
+    }
+
+    /**
      * Wipes everything a site could use to recognise this browser again: cookies, local/session
      * storage, IndexedDB, service workers, HTTP cache, saved HTTP auth, site permissions, tabs and
      * typed history. Speed-dial shortcuts are kept. Ends with one fresh, empty tab.

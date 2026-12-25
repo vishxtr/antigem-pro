@@ -1055,7 +1055,7 @@ fun IdeScreen(
                             .height(if (talkBackOn) 48.dp else 38.dp) // 48dp tabs while TalkBack is on
                             .background(ai.antigem.theme.AppColors.editorPanel)
                     ) {
-                        items(openTabs) { tab ->
+                        items(openTabs, key = { it.path }) { tab ->
                             val isSelected = tab.path == activeTabPath
                             Row(
                                 modifier = Modifier

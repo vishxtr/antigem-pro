@@ -13,7 +13,6 @@ import com.squareup.wire.MessageSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
@@ -156,9 +155,8 @@ private class WsUnaryCall<S : Any, R : Any>(
 
     override fun executeBlocking(request: S): R = runBlocking { execute(request) }
 
-    @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
     override fun enqueue(request: S, callback: GrpcCall.Callback<S, R>) {
-        GlobalScope.launch(Dispatchers.IO) {
+        GlobalScopeHolder.scope.launch {
             try {
                 callback.onSuccess(this@WsUnaryCall, execute(request))
             } catch (e: IOException) {
@@ -200,9 +198,8 @@ private class WsStreamingCall<S : Any, R : Any>(
     override fun isCanceled(): Boolean = canceled
     override fun isExecuted(): Boolean = executed.get()
 
-    @Deprecated("Provide a scope, preferably not GlobalScope", replaceWith = ReplaceWith("executeIn(GlobalScope)", "kotlinx.coroutines.GlobalScope"))
-    @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
-    override fun execute(): Pair<SendChannel<S>, ReceiveChannel<R>> = executeIn(GlobalScope)
+    @Deprecated("Provide a scope, preferably not the fallback scope")
+    override fun execute(): Pair<SendChannel<S>, ReceiveChannel<R>> = executeIn(GlobalScopeHolder.scope)
 
     override fun executeIn(scope: CoroutineScope): Pair<SendChannel<S>, ReceiveChannel<R>> {
         check(executed.compareAndSet(false, true)) { "already executed" }
@@ -292,9 +289,8 @@ private class WsStreamingCall<S : Any, R : Any>(
         return requests to responses
     }
 
-    @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
     override fun executeBlocking(): Pair<MessageSink<S>, MessageSource<R>> {
-        val (send, receive) = executeIn(GlobalScope)
+        val (send, receive) = executeIn(GlobalScopeHolder.scope)
         val sink = object : MessageSink<S> {
             override fun write(message: S) { runBlocking { send.send(message) } }
             override fun cancel() { this@WsStreamingCall.cancel() }
@@ -317,10 +313,11 @@ private class WsStreamingCall<S : Any, R : Any>(
     }
 }
 
-/** Cancels off the closing thread (invokeOnClose may run while the channel's lock is held). */
+/** Supervised background scope for non-scoped Wire fallbacks and off-thread cleanup (avoids GlobalScope). */
 private object GlobalScopeHolder {
-    @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
+    val scope: CoroutineScope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
     fun launchCleanup(block: () -> Unit) {
-        GlobalScope.launch(Dispatchers.IO + NonCancellable) { block() }
+        scope.launch(NonCancellable) { block() }
     }
 }

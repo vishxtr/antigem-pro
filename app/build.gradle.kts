@@ -119,18 +119,38 @@ android {
 
     // Separate port sets also keep the chroot, netcap and mini app offsets distinct.
     val sideBySide = releaseConfig.appId("release") != ReleaseConfig.STABLE_APP_ID
+    val isProDebug = releaseConfig.appId("debug") == "ai.antipro"
+    val isProRelease = releaseConfig.appId("release") == "ai.antipro"
+    val debugBridgePort = providers.gradleProperty("bridgePort").orNull ?: if (isProDebug) "1242" else "1238"
+    val debugHubPort = providers.gradleProperty("hubPort").orNull ?: if (isProDebug) "1243" else "1239"
+    val debugBrowserMcpPort = providers.gradleProperty("browserMcpPort").orNull ?: if (isProDebug) "8770" else "8768"
+    val releaseBridgePort = providers.gradleProperty("bridgePort").orNull ?: when {
+        isProRelease -> "1242"
+        sideBySide -> "1240"
+        else -> "1236"
+    }
+    val releaseHubPort = providers.gradleProperty("hubPort").orNull ?: when {
+        isProRelease -> "1243"
+        sideBySide -> "1241"
+        else -> "1237"
+    }
+    val releaseBrowserMcpPort = providers.gradleProperty("browserMcpPort").orNull ?: when {
+        isProRelease -> "8770"
+        sideBySide -> "8769"
+        else -> "8767"
+    }
     buildTypes {
         debug {
-            buildConfigField("int", "BRIDGE_PORT", "1238")
-            buildConfigField("int", "HUB_PORT", "1239")
-            buildConfigField("int", "BROWSER_MCP_PORT", "8768")
+            buildConfigField("int", "BRIDGE_PORT", debugBridgePort)
+            buildConfigField("int", "HUB_PORT", debugHubPort)
+            buildConfigField("int", "BROWSER_MCP_PORT", debugBrowserMcpPort)
             // the Linux bridge for the Ubuntu chroot is packed (see hasChroot)
             buildConfigField("boolean", "HAS_CHROOT", "${hasChroot("debug")}")
         }
         release {
-            buildConfigField("int", "BRIDGE_PORT", if (sideBySide) "1240" else "1236")
-            buildConfigField("int", "HUB_PORT", if (sideBySide) "1241" else "1237")
-            buildConfigField("int", "BROWSER_MCP_PORT", if (sideBySide) "8769" else "8767")
+            buildConfigField("int", "BRIDGE_PORT", releaseBridgePort)
+            buildConfigField("int", "HUB_PORT", releaseHubPort)
+            buildConfigField("int", "BROWSER_MCP_PORT", releaseBrowserMcpPort)
             buildConfigField("boolean", "HAS_CHROOT", "${hasChroot("release")}")
             isMinifyEnabled = true
             isShrinkResources = true

@@ -62,6 +62,8 @@ object AndroidAutomation {
     private val elements = ConcurrentHashMap<String, AccessibilityNodeInfo>()
     /** The display each element of the latest tree is on (0 = the phone's screen). */
     private val elementDisplay = ConcurrentHashMap<String, Int>()
+    /** Previous rendered UI tree per displayId for compact diffing. */
+    private val lastTrees = ConcurrentHashMap<Int, String>()
 
     /** Which screen a tool works on: the phone's own (0) or the virtual screen's display. */
     private class Target(val displayId: Int) {
@@ -72,7 +74,7 @@ object AndroidAutomation {
     /** Tools that read or touch the screen: they get the `screen` argument while the virtual screen is turned on. */
     private val screenTools = setOf(
         "android_get_ui_tree", "android_screenshot", "android_tap", "android_type_text", "android_scroll", "android_swipe",
-        "android_global_action", "android_launch_app", "android_open_intent", "android_wait_for", "android_press_key"
+        "android_global_action", "android_launch_app", "android_open_intent", "android_wait_for", "android_press_key", "android_batch"
     )
 
     // ---------------- readiness ----------------
@@ -178,7 +180,9 @@ object AndroidAutomation {
             emptyList(),
             "filter" to prop("string", "Only list elements whose text, description, hint or resource id contains this (case-insensitive)"),
             "all_windows" to prop("boolean", "Include every window (status bar, keyboard, dialogs, other split-screen app), not just the active one. Default false"),
-            "max_elements" to prop("integer", "Maximum elements to list (default 300)")
+            "max_elements" to prop("integer", "Maximum elements to list (default 300)"),
+            "compact" to prop("boolean", "Use compact token-saving format (default false)"),
+            "diff" to prop("boolean", "Return only added/removed lines relative to the previous tree snapshot on this screen (default false)")
         ))
         put(tool("android_screenshot",
             "Screenshot of the whole screen as an image. Black if the app blocks screenshots. Tap coordinates are screen pixels; the result says how to convert if the image was scaled.",
@@ -253,6 +257,88 @@ object AndroidAutomation {
             "command" to prop("string", "Shell command"),
             "timeout_seconds" to prop("integer", "Default 30, max 300")
         ))
+        put(tool(
+            "android_batch",
+            "Run a fast sequence of Android actions in ONE round-trip (tap, type_text, scroll, swipe, global_action, press_key, wait_for, sleep, launch_app). Stops on first error unless continue_on_error=true. Optionally returns the updated UI tree at the end.",
+            listOf("actions"),
+            "actions" to JSONObject().put("type", "array").put(
+                "description",
+                "Ordered list of {tool, args} steps, e.g. [{\"tool\":\"tap\",\"args\":{\"text\":\"Settings\"}},{\"tool\":\"wait_for\",\"args\":{\"text\":\"Network\"}},{\"tool\":\"tap\",\"args\":{\"text\":\"Network\"}}]. Short names or android_* names both work."
+            ),
+            "continue_on_error" to prop("boolean", "Keep executing remaining steps if one fails (default false)."),
+            "return_tree" to prop("boolean", "Return the updated UI tree after the batch finishes (default true)."),
+            "compact" to prop("boolean", "Use compact token-saving format for the returned UI tree (default true)."),
+            "diff" to prop("boolean", "When returning the UI tree, send only the diff from the previous tree on this screen (default false)."),
+            "screen" to prop("string", "main or virtual (default: virtual when enabled)")
+        ))
+        put(tool(
+            "android_watch_status",
+            "Read recent screen/window/notification events captured locally with ZERO LLM tokens (instead of taking screenshots).",
+            emptyList(),
+            "limit" to prop("integer", "Max recent events to return (default 15, max 64)")
+        ))
+        put(tool(
+            "android_watch_wait",
+            "Wait locally (0 LLM tokens while idle) until a screen/notification event matches text or package name, or timeout expires.",
+            listOf("match"),
+            "match" to prop("string", "Substring to match against event text or package name"),
+            "timeout_ms" to prop("integer", "Max wait time in ms (default 15000, max 60000)")
+        ))
+        put(tool(
+            "android_macro_save",
+            "Save a verified multi-step android_batch sequence as a reusable macro so future runs take 1 tool call.",
+            listOf("name", "actions"),
+            "name" to prop("string", "Short macro name, e.g. open_wifi_settings"),
+            "description" to prop("string", "What the macro does"),
+            "package" to prop("string", "Optional app package hint"),
+            "actions" to JSONObject().put("type", "array").put("description", "Array of {tool, args} steps")
+        ))
+        put(tool(
+            "android_macro_run",
+            "Run a saved UI macro in ONE round-trip instead of multiple reasoning turns.",
+            listOf("name"),
+            "name" to prop("string", "Saved macro name"),
+            "return_tree" to prop("boolean", "Return compact UI diff after running (default true)")
+        ))
+        put(tool(
+            "android_macro_list",
+            "List saved reusable UI automation macros and their run counts."
+        ))
+        put(tool(
+            "android_token_savings",
+            "Report estimated LLM tokens saved by using compact accessibility trees, UI diffs, and macros instead of screenshots."
+        ))
+        put(tool(
+            "android_intent_shortcut",
+            "Jump straight to a system settings screen with 0 UI-tree tokens (wifi, bluetooth, dnd, battery, display, sound, storage, apps, accessibility, developer, date, airplane).",
+            listOf("name"),
+            "name" to prop("string", "Shortcut name", AndroidIntentShortcuts.supported)
+        ))
+        put(tool(
+            "android_watch_rule_add",
+            "Add a persistent zero-token trigger rule evaluated locally on every screen/notification event.",
+            listOf("id", "match"),
+            "id" to prop("string", "Short rule ID"),
+            "match" to prop("string", "Substring to match in event text"),
+            "package" to prop("string", "Optional package filter"),
+            "topic" to prop("string", "IPC topic to emit (default watch.trigger)"),
+            "note" to prop("string", "Optional note")
+        ))
+        put(tool("android_watch_rule_list", "List active zero-token watch trigger rules and hit counts."))
+        put(tool(
+            "android_watch_rule_delete",
+            "Remove a watch trigger rule by ID.",
+            listOf("id"),
+            "id" to prop("string", "Rule ID")
+        ))
+        put(tool(
+            "android_macro_record_start",
+            "Start recording real user clicks/text/window events into a reusable UiMacroStore recipe.",
+            listOf("name"),
+            "name" to prop("string", "Macro name"),
+            "package" to prop("string", "Optional package hint")
+        ))
+        put(tool("android_macro_record_stop", "Stop recording and save the captured steps into UiMacroStore."))
     }
 
     // ---------------- results ----------------
@@ -291,8 +377,21 @@ object AndroidAutomation {
             when (name) {
                 "android_get_status" -> status(context, svc)
                 "android_get_device_info" -> text(deviceInfo(context, args.optString("sections")).toString(2))
-                "android_get_ui_tree" -> text(uiTree(svc, args.optString("filter").ifBlank { null }, args.optBoolean("all_windows"), args.optInt("max_elements", 300).coerceIn(10, 2000), t))
-                "android_screenshot" -> screenshot(context, svc, args.optInt("max_width", 1080).coerceIn(200, 4000), args.optInt("quality", 70).coerceIn(10, 100), t)
+                "android_get_ui_tree" -> text(
+                    uiTreeWithDiff(
+                        svc = svc,
+                        filter = args.optString("filter").ifBlank { null },
+                        allWindows = args.optBoolean("all_windows"),
+                        max = args.optInt("max_elements", 300).coerceIn(10, 2000),
+                        t = t,
+                        compact = args.optBoolean("compact", false),
+                        diffOnly = args.optBoolean("diff", false)
+                    )
+                )
+                "android_screenshot" -> {
+                    TokenSavingsTracker.recordScreenshotTaken()
+                    screenshot(context, svc, args.optInt("max_width", 1080).coerceIn(200, 4000), args.optInt("quality", 70).coerceIn(10, 100), t)
+                }
                 "android_tap" -> tap(svc, args, t)
                 "android_type_text" -> typeText(svc, args, t)
                 "android_scroll" -> scroll(context, svc, args, t)
@@ -309,6 +408,69 @@ object AndroidAutomation {
                 "android_open_intent" -> openIntent(context, svc, args, t)
                 "android_wait_for" -> waitFor(svc, args, t)
                 "android_press_key" -> pressKey(svc, args.getString("key"), t)
+                "android_batch" -> batch(context, svc, args, t)
+                "android_watch_status" -> text(ScreenWatcherState.formatCompact(args.optInt("limit", 15)))
+                "android_watch_wait" -> watchWait(args)
+                "android_macro_save" -> {
+                    val nameArg = args.getString("name")
+                    val actions = args.optJSONArray("actions") ?: return error("actions array is required")
+                    val safety = DeviceSafetyPolicy.classifyBatch(actions)
+                    if (safety.blocked) return error("Safety policy blocked saving TIER_2 macro: ${safety.reason}")
+                    val saved = UiMacroStore.save(nameArg, args.optString("description"), args.optString("package"), actions)
+                    text("Saved macro '${saved.name}' (${actions.length()} step(s)).")
+                }
+                "android_macro_run" -> {
+                    val macroName = args.getString("name")
+                    val macro = UiMacroStore.get(macroName) ?: return error("Unknown macro '$macroName'.")
+                    val actions = JSONArray(macro.actionsJson)
+                    val batchArgs = JSONObject()
+                        .put("actions", actions)
+                        .put("return_tree", args.optBoolean("return_tree", true))
+                        .put("compact", true)
+                        .put("diff", true)
+                    val res = batch(context, svc, batchArgs, t)
+                    if (!res.optBoolean("isError", false)) {
+                        UiMacroStore.recordRun(macro.name)
+                        TokenSavingsTracker.recordMacroRun(actions.length())
+                    }
+                    res
+                }
+                "android_macro_list" -> {
+                    val list = UiMacroStore.list()
+                    if (list.isEmpty()) text("No saved macros yet.")
+                    else text(list.joinToString("\n") { "- ${it.name} (runs=${it.runCount})${if (it.packageHint.isNotBlank()) " [${it.packageHint}]" else ""}: ${it.description}" })
+                }
+                "android_token_savings" -> text(TokenSavingsTracker.summaryText())
+                "android_intent_shortcut" -> AndroidIntentShortcuts.launch(context, args.getString("name"))
+                    .fold(onSuccess = { text(it) }, onFailure = { error(it.message ?: "Shortcut failed") })
+                "android_watch_rule_add" -> {
+                    val r = WatchRuleStore.add(
+                        id = args.getString("id"),
+                        matchText = args.getString("match"),
+                        packageFilter = args.optString("package"),
+                        emitTopic = args.optString("topic", "watch.trigger"),
+                        note = args.optString("note")
+                    )
+                    text("Added watch rule '${r.id}' (topic=${r.emitTopic}).")
+                }
+                "android_watch_rule_list" -> {
+                    val list = WatchRuleStore.list()
+                    if (list.isEmpty()) text("No active watch rules.")
+                    else text(list.joinToString("\n") { "- ${it.id}: match=\"${it.matchText}\" pkg=\"${it.packageFilter}\" topic=${it.emitTopic} hits=${it.hits}" })
+                }
+                "android_watch_rule_delete" -> {
+                    val ok = WatchRuleStore.remove(args.getString("id"))
+                    text(if (ok) "Deleted watch rule." else "Rule not found.")
+                }
+                "android_macro_record_start" -> {
+                    val ok = MacroRecorder.start(args.getString("name"), args.optString("package"))
+                    if (ok) text("Recording macro '${args.getString("name")}'…") else error("Invalid macro name.")
+                }
+                "android_macro_record_stop" -> {
+                    val saved = MacroRecorder.stopAndSave()
+                    if (saved != null) text("Saved recorded macro '${saved.name}' (${saved.description}).")
+                    else text("Recording stopped (no steps captured).")
+                }
                 "android_virtual_screen" -> virtualScreen(context, svc, args)
                 "android_install_apk" -> withShell {
                     val out = DeviceAccess.installApk(args.getString("path")).output.trim()
@@ -321,8 +483,23 @@ object AndroidAutomation {
                     text("Force-stopped $pkg.")
                 }
                 "android_adb_shell" -> withShell {
+                    val command = args.getString("command")
+                    val safety = DeviceSafetyPolicy.classifyShellCommand(command)
+                    if (safety.blocked) {
+                        return@withShell error("Safety policy blocked shell command (TIER_2): ${safety.reason}")
+                    }
+                    if (safety.tier == DeviceSafetyPolicy.Tier.TIER_1) {
+                        val allowed = ai.antigem.data.security.UserConfirm.ask(
+                            context = context,
+                            title = "Allow system shell command?",
+                            message = "${safety.reason}\n\nCommand:\n${command.take(400)}"
+                        )
+                        if (!allowed) {
+                            return@withShell error("User declined TIER_1 shell command: ${safety.reason}")
+                        }
+                    }
                     val seconds = args.optInt("timeout_seconds", 30).coerceIn(1, 300)
-                    val result = DeviceAccess.shell(args.getString("command"), seconds)
+                    val result = DeviceAccess.shell(command, seconds)
                     val out = result.output.ifBlank { "(no output)" }.let { if (it.length > 60_000) it.take(60_000) + "\n…(truncated)" else it }
                     if (result.exitCode == 0) text(out) else error("Exit code ${result.exitCode}\n$out")
                 }
@@ -683,9 +860,136 @@ object AndroidAutomation {
         return info
     }
 
+    // ---------------- batch execution (action bursts) ----------------
+
+    private suspend fun batch(context: Context, svc: AutomationAccessibilityService, args: JSONObject, t: Target): JSONObject {
+        val actions = args.optJSONArray("actions") ?: return error("actions array is required")
+        if (actions.length() == 0) return error("actions array is empty")
+        val safety = DeviceSafetyPolicy.classifyBatch(actions)
+        if (safety.blocked) {
+            return error("Safety policy blocked batch (TIER_2): ${safety.reason}")
+        }
+        if (safety.tier == DeviceSafetyPolicy.Tier.TIER_1) {
+            val allowed = ai.antigem.data.security.UserConfirm.ask(
+                context = context,
+                title = "Allow Android action batch?",
+                message = "${safety.reason}\n\nSteps: ${actions.length()}"
+            )
+            if (!allowed) {
+                return error("User declined TIER_1 batch: ${safety.reason}")
+            }
+        }
+        val continueOnError = args.optBoolean("continue_on_error", false)
+        val returnTree = args.optBoolean("return_tree", true)
+        val compact = args.optBoolean("compact", true)
+        val diffOnly = args.optBoolean("diff", false)
+        val maxSteps = actions.length().coerceAtMost(30)
+        val log = StringBuilder()
+        var failed = false
+        for (i in 0 until maxSteps) {
+            val step = actions.optJSONObject(i)
+            if (step == null) {
+                log.append("${i + 1}. SKIP invalid step object\n")
+                if (!continueOnError) { failed = true; break }
+                continue
+            }
+            val rawTool = step.optString("tool").trim().lowercase()
+            val stepTool = if (rawTool.startsWith("android_")) rawTool else "android_$rawTool"
+            val stepArgs = step.optJSONObject("args") ?: JSONObject()
+            val res = runCatching {
+                when (stepTool) {
+                    "android_tap" -> tap(svc, stepArgs, t)
+                    "android_type_text" -> typeText(svc, stepArgs, t)
+                    "android_scroll" -> scroll(context, svc, stepArgs, t)
+                    "android_swipe" -> {
+                        val x1 = stepArgs.getDouble("x1").toFloat(); val y1 = stepArgs.getDouble("y1").toFloat()
+                        val x2 = stepArgs.getDouble("x2").toFloat(); val y2 = stepArgs.getDouble("y2").toFloat()
+                        if (!swipeOn(svc, t, x1, y1, x2, y2, stepArgs.optLong("duration_ms", 250))) error("Swipe cancelled")
+                        svc.awaitIdle(displayId = t.displayId)
+                        text("Swiped.")
+                    }
+                    "android_global_action" -> globalAction(svc, stepArgs.getString("action"), t)
+                    "android_press_key" -> pressKey(svc, stepArgs.getString("key"), t)
+                    "android_launch_app" -> launchApp(context, svc, stepArgs, t)
+                    "android_wait_for" -> waitFor(svc, stepArgs, t)
+                    "android_sleep" -> {
+                        val ms = stepArgs.optLong("ms", 300).coerceIn(50, 10_000)
+                        kotlinx.coroutines.delay(ms)
+                        text("Slept ${ms}ms.")
+                    }
+                    else -> error("Unsupported batch action: $rawTool")
+                }
+            }.getOrElse { error(it.message ?: "failed") }
+            val isErr = res.optBoolean("isError", false)
+            val msg = res.optJSONArray("content")?.optJSONObject(0)?.optString("text").orEmpty().replace('\n', ' ').take(160)
+            log.append("${i + 1}. ").append(if (isErr) "ERR" else "OK").append(" ").append(rawTool).append(": ").append(msg).append('\n')
+            if (isErr && !continueOnError) { failed = true; break }
+        }
+        if (actions.length() > maxSteps) log.append("…capped at $maxSteps actions.\n")
+        if (returnTree) {
+            log.append(if (diffOnly) "\n--- UI Diff ---\n" else "\n--- UI Tree ---\n")
+            log.append(uiTreeWithDiff(svc, filter = null, allWindows = false, max = 180, t = t, compact = compact, diffOnly = diffOnly))
+        }
+        val out = text(log.toString().trim())
+        return if (failed) out.put("isError", true) else out
+    }
+
     // ---------------- UI tree ----------------
 
-    private fun uiTree(svc: AutomationAccessibilityService, filter: String?, allWindows: Boolean, max: Int, t: Target = MAIN): String {
+    private suspend fun watchWait(args: JSONObject): JSONObject {
+        val match = args.optString("match").trim()
+        if (match.isEmpty()) return error("match string is required")
+        val timeoutMs = args.optLong("timeout_ms", 15_000L).coerceIn(500L, 60_000L)
+        val start = System.currentTimeMillis()
+        val hit = ai.antigem.data.ipc.ProEventBus.awaitEvent(
+            topicPrefix = "screen.",
+            containsText = match,
+            timeoutMs = timeoutMs
+        )
+        return if (hit != null) {
+            text("Matched ${hit.topic} \"${hit.payload}\" after ${System.currentTimeMillis() - start}ms (0 polling).")
+        } else {
+            text("Timed out after ${timeoutMs}ms waiting for \"$match\". Front=${ScreenWatcherState.lastPackage}")
+        }
+    }
+
+    private fun uiTreeWithDiff(
+        svc: AutomationAccessibilityService,
+        filter: String?,
+        allWindows: Boolean,
+        max: Int,
+        t: Target = MAIN,
+        compact: Boolean = false,
+        diffOnly: Boolean = false
+    ): String {
+        val current = uiTree(svc, filter, allWindows, max, t, compact)
+        val previous = if (filter == null) lastTrees.put(t.displayId, current) else lastTrees[t.displayId]
+        if (!diffOnly || filter != null) {
+            if (compact) TokenSavingsTracker.recordCompactTree(current.length)
+            return current
+        }
+        val diff = UiTreeDiff.diff(previous, current)
+        return if (diff != null) {
+            TokenSavingsTracker.recordDiff(current.length, diff.length)
+            diff
+        } else {
+            if (compact) TokenSavingsTracker.recordCompactTree(current.length)
+            current
+        }
+    }
+
+    private fun shortRole(rawClass: String): String = when {
+        rawClass.contains("Button", true) -> "btn"
+        rawClass.contains("EditText", true) || rawClass.contains("AutoComplete", true) -> "in"
+        rawClass.contains("Switch", true) || rawClass.contains("Toggle", true) -> "tog"
+        rawClass.contains("CheckBox", true) || rawClass.contains("RadioButton", true) -> "chk"
+        rawClass.contains("Image", true) -> "img"
+        rawClass.contains("RecyclerView", true) || rawClass.contains("ListView", true) || rawClass.contains("ScrollView", true) -> "list"
+        rawClass.contains("TextView", true) -> "txt"
+        else -> rawClass.take(10)
+    }
+
+    private fun uiTree(svc: AutomationAccessibilityService, filter: String?, allWindows: Boolean, max: Int, t: Target = MAIN, compact: Boolean = false): String {
         elements.clear()
         elementDisplay.clear()
         val roots = if (t.virtual) {
@@ -705,9 +1009,10 @@ object AndroidAutomation {
 
         fun walk(node: AccessibilityNodeInfo, depth: Int) {
             if (!node.isVisibleToUser) return
-            val label = node.text?.toString()?.trim().orEmpty()
-            val desc = node.contentDescription?.toString()?.trim().orEmpty()
-            val hint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) node.hintText?.toString()?.trim().orEmpty() else ""
+            val isPwd = node.isPassword
+            val label = SensitiveScreenRedactor.redactText(node.text?.toString()?.trim().orEmpty(), isPwd)
+            val desc = SensitiveScreenRedactor.redactText(node.contentDescription?.toString()?.trim().orEmpty(), isPwd)
+            val hint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) SensitiveScreenRedactor.redactText(node.hintText?.toString()?.trim().orEmpty()) else ""
             val resId = node.viewIdResourceName?.substringAfter(":id/").orEmpty()
             val actionable = node.isClickable || node.isLongClickable || node.isEditable || node.isScrollable || node.isCheckable
             val matches = filter == null || listOf(label, desc, hint, resId).any { it.contains(filter, ignoreCase = true) }
@@ -718,26 +1023,39 @@ object AndroidAutomation {
                 elements[id] = node
                 elementDisplay[id] = t.displayId
                 node.getBoundsInScreen(rect)
-                out.append("  ".repeat(depth)).append('[').append(id).append("] ").append(node.className?.toString()?.substringAfterLast('.') ?: "View")
-                if (label.isNotEmpty()) out.append(" \"").append(label.take(120).replace('\n', ' ')).append('"')
-                if (desc.isNotEmpty() && desc != label) out.append(" desc=\"").append(desc.take(120).replace('\n', ' ')).append('"')
-                if (hint.isNotEmpty() && hint != label) out.append(" hint=\"").append(hint.take(60)).append('"')
-                if (resId.isNotEmpty()) out.append(" id=").append(resId)
-                out.append(" @").append(rect.centerX()).append(',').append(rect.centerY())
-                out.append(" [").append(rect.left).append(',').append(rect.top).append(',').append(rect.right).append(',').append(rect.bottom).append(']')
-                val flags = buildList {
-                    if (node.isClickable) add("clickable")
-                    if (node.isLongClickable) add("long-clickable")
-                    if (node.isEditable) add("editable")
-                    if (node.isScrollable) add("scrollable")
-                    if (node.isCheckable) add(if (node.isChecked) "checked" else "unchecked")
-                    if (node.isSelected) add("selected")
-                    if (node.isFocused) add("focused")
-                    if (!node.isEnabled) add("disabled")
-                    if (node.isPassword) add("password")
+                if (compact) {
+                    val rawRole = node.className?.toString()?.substringAfterLast('.') ?: "View"
+                    val role = shortRole(rawRole)
+                    val primary = label.ifEmpty { desc }.ifEmpty { hint }.take(80).replace('\n', ' ')
+                    out.append('[').append(id).append("] ").append(role)
+                    if (primary.isNotEmpty()) out.append(" \"").append(primary).append('"')
+                    out.append(" @").append(rect.centerX()).append(',').append(rect.centerY())
+                    if (node.isEditable) out.append(" edit")
+                    else if (node.isScrollable) out.append(" scroll")
+                    else if (node.isChecked) out.append(" on")
+                    out.append('\n')
+                } else {
+                    out.append("  ".repeat(depth)).append('[').append(id).append("] ").append(node.className?.toString()?.substringAfterLast('.') ?: "View")
+                    if (label.isNotEmpty()) out.append(" \"").append(label.take(120).replace('\n', ' ')).append('"')
+                    if (desc.isNotEmpty() && desc != label) out.append(" desc=\"").append(desc.take(120).replace('\n', ' ')).append('"')
+                    if (hint.isNotEmpty() && hint != label) out.append(" hint=\"").append(hint.take(60)).append('"')
+                    if (resId.isNotEmpty()) out.append(" id=").append(resId)
+                    out.append(" @").append(rect.centerX()).append(',').append(rect.centerY())
+                    out.append(" [").append(rect.left).append(',').append(rect.top).append(',').append(rect.right).append(',').append(rect.bottom).append(']')
+                    val flags = buildList {
+                        if (node.isClickable) add("clickable")
+                        if (node.isLongClickable) add("long-clickable")
+                        if (node.isEditable) add("editable")
+                        if (node.isScrollable) add("scrollable")
+                        if (node.isCheckable) add(if (node.isChecked) "checked" else "unchecked")
+                        if (node.isSelected) add("selected")
+                        if (node.isFocused) add("focused")
+                        if (!node.isEnabled) add("disabled")
+                        if (node.isPassword) add("password")
+                    }
+                    if (flags.isNotEmpty()) out.append(' ').append(flags.joinToString(","))
+                    out.append('\n')
                 }
-                if (flags.isNotEmpty()) out.append(' ').append(flags.joinToString(","))
-                out.append('\n')
                 if (filter == null) childDepth = depth + 1
             }
             for (i in 0 until node.childCount) {

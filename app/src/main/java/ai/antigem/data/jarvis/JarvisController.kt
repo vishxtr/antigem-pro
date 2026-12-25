@@ -930,7 +930,7 @@ object JarvisController {
         listening.value = true
         inConversation = true
         _phase.value = Phase.LISTENING
-        cue(1)
+        if (origin != Origin.FOLLOWUP && origin != Origin.ASK) cue(1)
         val t = transcriber()
         activeStt = t
         t.startTranscriptionSession(
@@ -1033,7 +1033,7 @@ object JarvisController {
                 }
                 if (n - startedAt > limit && n - lastLoudAt > 1200) {
                     // no word at all: the microphone closes (a soft tone tells the user it stopped waiting)
-                    if (origin == Origin.FOLLOWUP) cue(4)
+                    // Keep continuous mode quiet when the follow-up wait window ends (Gemini Live style).
                     cancelListening()
                     inConversation = false
                     expectingReply = false

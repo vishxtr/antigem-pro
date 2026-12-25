@@ -1564,6 +1564,7 @@ fun ChatScreen(
     }
     val showJarvisShortcut = jarvisEnabled && !isJarvisTextChat
     var showJarvisModeConfirmation by rememberSaveable { mutableStateOf(false) }
+    var showProPalette by remember { mutableStateOf(false) }
     val teamList by ai.antigem.data.teams.TeamCore.chatList.collectAsState(context = Dispatchers.Default)
     val newChatAgentPicker: @Composable () -> Unit = {
         val teamMembers by ai.antigem.data.teams.TeamCore.members.collectAsState()
@@ -1949,6 +1950,35 @@ fun ChatScreen(
     // capture the entire feed and composer in addition to settings and all the overlays.
     // Keep the editor in a single composition and its captures separate from the feed.
     val chatSuggestions: @Composable BoxScope.(Modifier) -> Unit = { belowHeader ->
+        if (!isInFloatingWindow && !drawerState.revealed) {
+            ai.antigem.ui.components.ProInlineOverlay(
+                boxScope = this,
+                belowHeader = belowHeader,
+                activeChatId = currentConv?.id?.takeIf { it.isNotBlank() },
+                activeAgent = currentConv?.agent ?: newChatAgent,
+                onOpenHub = { showProPalette = true }
+            )
+            Surface(
+                onClick = { showProPalette = true },
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                tonalElevation = 2.dp,
+                shadowElevation = 2.dp,
+                modifier = belowHeader
+                    .align(Alignment.TopEnd)
+                    .padding(top = 6.dp, end = 12.dp)
+                    .size(38.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.Bolt,
+                        contentDescription = "Command palette",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
         if (!isReadOnlyChat) {
             // Floating Slash Commands & Skills Autocomplete Suggestions
             val mentionProjectPath = when {
@@ -3724,6 +3754,22 @@ fun ChatScreen(
             dismissButton = {
                 TextButton(onClick = { showJarvisModeConfirmation = false }) { Text(L.common.cancel) }
             }
+        )
+    }
+
+    if (windowVisible && showProPalette) {
+        ai.antigem.ui.components.ProCommandPaletteHost(
+            activeChatId = currentConv?.id?.takeIf { it.isNotBlank() },
+            activeAgent = currentConv?.agent ?: newChatAgent,
+            onDismiss = { showProPalette = false },
+            onOpenIde = onNavigateToIde,
+            onOpenTerminal = onNavigateToTerminal,
+            onOpenBrowser = onNavigateToBrowser,
+            onOpenNotes = onNavigateToNotes,
+            onOpenFiles = onNavigateToFiles,
+            onOpenSettings = { navigation.settings(SettingsLaunch(SettingsSection.MAIN)) },
+            onOpenJarvisSettings = { navigation.settings(SettingsLaunch(SettingsSection.JARVIS)) },
+            onOpenThemes = { showThemePanel = true }
         )
     }
 

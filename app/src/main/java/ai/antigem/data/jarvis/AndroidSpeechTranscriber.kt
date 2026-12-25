@@ -2,6 +2,8 @@ package ai.antigem.data.jarvis
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -15,16 +17,28 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Dictation with the device's own speech recognizer. It needs no agent sign-in, so it also serves the wake phrase.
- * The recognizer ends after each sentence; this restarts it until the session is stopped.
+ * Continuous dictation using the device's own speech recognizer, tuned to behave like Gemini Live:
+ * - Extended silence windows keep the mic open longer instead of cutting off between breaths.
+ * - Generation-guarded scheduling cancels all stale restart runnables on pause/stop/cancel.
+ * - Exponential backoff + retry cap prevents rapid chime-spam loops when the recognizer is busy.
+ * - Optional brief beep suppression on silent internal restarts (always safely restored).
  */
 class AndroidSpeechTranscriber(
     context: Context,
     private val language: () -> String
 ) : SpeechTranscriber {
 
+    companion object {
+        private const val COMPLETE_SILENCE_MS = 60_000L
+        private const val POSSIBLE_SILENCE_MS = 8_000L
+        private const val MINIMUM_LISTEN_MS = 15_000L
+        private const val MAX_CONSECUTIVE_ERRORS = 5
+        private const val MUTE_RESTORE_MS = 450L
+    }
+
     private val app = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
+    private val audioManager = app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
     private val _amp = MutableStateFlow(0.08f)
     override val latestAmplitude: StateFlow<Float> = _amp.asStateFlow()
@@ -33,6 +47,11 @@ class AndroidSpeechTranscriber(
     @Volatile private var active = false
     @Volatile private var paused = false
     @Volatile private var lastPartial = ""
+    @Volatile private var sessionGen = 0
+    @Volatile private var errorStreak = 0
+    @Volatile private var beepMuted = false
+    private var unmuteRunnable: Runnable? = null
+
     private var onPartial: (String) -> Unit = {}
     private var onFinal: (String) -> Unit = {}
     private var onError: (String) -> Unit = {}
@@ -52,44 +71,105 @@ class AndroidSpeechTranscriber(
         active = true
         paused = false
         lastPartial = ""
-        main.post { begin() }
+        errorStreak = 0
+        val gen = ++sessionGen
+        main.removeCallbacksAndMessages(null)
+        main.post { if (gen == sessionGen) begin(gen, silentRestart = false) }
     }
 
-    private fun begin() {
+    private fun schedule(gen: Int, delayMs: Long, action: () -> Unit) {
+        if (!active || paused || gen != sessionGen) return
+        main.postDelayed({
+            if (active && !paused && gen == sessionGen) action()
+        }, delayMs)
+    }
+
+    private fun begin(gen: Int, silentRestart: Boolean) {
+        if (!active || paused || gen != sessionGen) return
         if (!SpeechRecognizer.isRecognitionAvailable(app)) {
             active = false
             onError("This device has no speech recognizer. Install or enable Google speech services.")
             return
         }
-        destroy()
+        destroyRecognizer()
         recognizer = SpeechRecognizer.createSpeechRecognizer(app).also { it.setRecognitionListener(listener) }
-        listen()
+        listen(gen, silentRestart)
     }
 
-    private fun listen() {
-        if (!active || paused) return
+    private fun listen(gen: Int, silentRestart: Boolean) {
+        if (!active || paused || gen != sessionGen) return
+        if (silentRestart) suppressBeepBriefly()
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, language().ifBlank { "en" })
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, app.packageName)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            // Keep the recognizer continuously open instead of cutting off and restarting on every short pause.
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, COMPLETE_SILENCE_MS)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, POSSIBLE_SILENCE_MS)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, MINIMUM_LISTEN_MS)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                putExtra(RecognizerIntent.EXTRA_ENABLE_BIASING_DEVICE_CONTEXT, true)
+            }
         }
         runCatching { recognizer?.startListening(intent) }
+            .onFailure {
+                restoreBeep()
+                schedule(gen, 800L) { begin(gen, silentRestart = true) }
+            }
     }
 
-    private fun destroy() {
+    private fun suppressBeepBriefly() {
+        val am = audioManager ?: return
+        if (beepMuted) return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.adjustStreamVolume(AudioManager.STREAM_NOTIFICATION, AudioManager.ADJUST_MUTE, 0)
+                am.adjustStreamVolume(AudioManager.STREAM_SYSTEM, AudioManager.ADJUST_MUTE, 0)
+                beepMuted = true
+                val r = Runnable { restoreBeep() }
+                unmuteRunnable = r
+                main.postDelayed(r, MUTE_RESTORE_MS)
+            }
+        }
+    }
+
+    private fun restoreBeep() {
+        unmuteRunnable?.let { main.removeCallbacks(it) }
+        unmuteRunnable = null
+        if (!beepMuted) return
+        val am = audioManager ?: return
+        beepMuted = false
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.adjustStreamVolume(AudioManager.STREAM_NOTIFICATION, AudioManager.ADJUST_UNMUTE, 0)
+                am.adjustStreamVolume(AudioManager.STREAM_SYSTEM, AudioManager.ADJUST_UNMUTE, 0)
+            }
+        }
+    }
+
+    private fun destroyRecognizer() {
+        restoreBeep()
         runCatching { recognizer?.cancel() }
         runCatching { recognizer?.destroy() }
         recognizer = null
     }
 
     private val listener = object : RecognitionListener {
-        override fun onReadyForSpeech(params: Bundle?) {}
-        override fun onBeginningOfSpeech() {}
+        override fun onReadyForSpeech(params: Bundle?) {
+            errorStreak = 0
+            restoreBeep()
+        }
+
+        override fun onBeginningOfSpeech() {
+            errorStreak = 0
+        }
+
         override fun onRmsChanged(rmsdB: Float) {
             _amp.value = ((rmsdB + 2f) / 12f).coerceIn(0.08f, 1f)
         }
+
         override fun onBufferReceived(buffer: ByteArray?) {}
         override fun onEndOfSpeech() {}
         override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -97,6 +177,7 @@ class AndroidSpeechTranscriber(
         override fun onPartialResults(partialResults: Bundle?) {
             val t = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
             if (t.isNotBlank()) {
+                errorStreak = 0
                 lastPartial = t
                 onPartial(t)
             }
@@ -105,30 +186,55 @@ class AndroidSpeechTranscriber(
         override fun onResults(results: Bundle?) {
             val t = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().ifBlank { lastPartial }
             lastPartial = ""
-            if (t.isNotBlank()) onFinal(t)
-            // the recognizer stops after each sentence: go on
-            main.postDelayed({ listen() }, 150)
+            errorStreak = 0
+            if (t.isNotBlank()) onFinal(VoiceLexiconFixer.fix(t))
+            val gen = sessionGen
+            schedule(gen, 220L) { listen(gen, silentRestart = true) }
         }
 
         override fun onError(error: Int) {
-            if (!active) return
+            restoreBeep()
+            if (!active || paused) return
+            val gen = sessionGen
             when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
                     val t = lastPartial
                     lastPartial = ""
-                    if (t.isNotBlank()) onFinal(t)
-                    main.postDelayed({ listen() }, 250)
+                    if (t.isNotBlank()) onFinal(VoiceLexiconFixer.fix(t))
+                    // Gentle, quiet re-arm without rapid beep spam.
+                    schedule(gen, 450L) { listen(gen, silentRestart = true) }
                 }
-                SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> main.postDelayed({ begin() }, 600)
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
+                    errorStreak++
+                    if (errorStreak > MAX_CONSECUTIVE_ERRORS) {
+                        active = false
+                        this@AndroidSpeechTranscriber.onError("Speech recognizer stayed busy. Tap mic to retry.")
+                        return
+                    }
+                    val backoff = (400L * (1L shl (errorStreak - 1))).coerceAtMost(3_200L)
+                    schedule(gen, backoff) { begin(gen, silentRestart = true) }
+                }
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
                     active = false
                     this@AndroidSpeechTranscriber.onError("Microphone permission is missing.")
                 }
                 SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER -> {
-                    this@AndroidSpeechTranscriber.onError("Speech recognition needs a connection right now.")
-                    main.postDelayed({ if (active) begin() }, 2000)
+                    errorStreak++
+                    if (errorStreak == 1) {
+                        this@AndroidSpeechTranscriber.onError("Speech recognition needs a connection right now.")
+                    }
+                    if (errorStreak <= MAX_CONSECUTIVE_ERRORS) {
+                        val backoff = (1_500L * errorStreak).coerceAtMost(6_000L)
+                        schedule(gen, backoff) { begin(gen, silentRestart = true) }
+                    }
                 }
-                else -> main.postDelayed({ if (active) begin() }, 500)
+                else -> {
+                    errorStreak++
+                    if (errorStreak <= MAX_CONSECUTIVE_ERRORS) {
+                        val backoff = (450L * errorStreak).coerceAtMost(3_000L)
+                        schedule(gen, backoff) { begin(gen, silentRestart = true) }
+                    }
+                }
             }
         }
     }
@@ -137,23 +243,37 @@ class AndroidSpeechTranscriber(
         val rest = lastPartial
         lastPartial = ""
         active = false
-        main.post { destroy() }
+        paused = false
+        ++sessionGen
+        main.removeCallbacksAndMessages(null)
+        main.post { destroyRecognizer() }
         onDone?.invoke(rest)
     }
 
     override fun cancelTranscriptionSession() {
         active = false
+        paused = false
         lastPartial = ""
-        main.post { destroy() }
+        ++sessionGen
+        main.removeCallbacksAndMessages(null)
+        main.post { destroyRecognizer() }
     }
 
     override fun pauseTranscriptionSession() {
         paused = true
-        main.post { runCatching { recognizer?.cancel() } }
+        ++sessionGen
+        main.removeCallbacksAndMessages(null)
+        main.post {
+            restoreBeep()
+            runCatching { recognizer?.cancel() }
+        }
     }
 
     override fun resumeTranscriptionSession() {
+        if (!active) return
         paused = false
-        main.post { listen() }
+        val gen = ++sessionGen
+        main.removeCallbacksAndMessages(null)
+        main.post { listen(gen, silentRestart = true) }
     }
 }

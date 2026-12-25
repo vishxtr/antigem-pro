@@ -73,7 +73,11 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
             // other chats' newest parts kept in memory (their copies on disk stay)
             ai.antigem.ui.chat.ChatTails.trimMemory()
             ai.antigem.ui.components.CodeBlockCache.trim(keep)
+            ai.antigem.ui.components.MarkdownBlockCache.trim(keep)
             ai.antigem.ui.components.MarkdownTextCache.trim(keep)
+            ai.antigem.ui.browser.BrowserSessionManager.instance.hibernateBackgroundTabs(
+                keepCount = if (keep <= 0.25f) 0 else 2
+            )
         }
     }
 
@@ -161,6 +165,23 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
         ai.antigem.data.pc.PcConnect.init(this)
         // the cloud project new Antigravity chats start in (Remote Agents), before the first chat is created
         ai.antigem.data.agent.agy.AgyCloud.init(this)
+        // AntiGem Pro unified brain: shared sessions, memory, rules, quota failover, security grants, macros
+        val proHome = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(this)
+        ai.antigem.data.pro.SharedSessionStore.init(proHome)
+        ai.antigem.data.pro.SharedMemoryStore.init(proHome)
+        ai.antigem.data.pro.QuotaWatcher.init(this)
+        ai.antigem.data.pro.SettingsApprovalStore.init(this)
+        ai.antigem.data.automation.UiMacroStore.init(proHome)
+        ai.antigem.data.jarvis.VoiceLexiconFixer.init(proHome)
+        ai.antigem.data.pro.ProviderVault.init(this)
+        ai.antigem.data.ipc.ProEventBus.init(proHome)
+        ai.antigem.data.ipc.UnixIpcServer.start(this)
+        ai.antigem.data.ipc.ProCliShimBootstrap.ensureInstalledAsync(this)
+        if (java.io.File(proHome, "antipro-state/manifest.json").isFile) {
+            ai.antigem.data.ipc.ProEventBus.publish("backup.available", "$proHome/antipro-state", "sync")
+        }
+        // auto-extract bundled AntiGem Pro skills into ~/.agents/skills and sync across all 5 agents
+        ai.antigem.data.local.ProSkillsBootstrap.ensureExtractedAsync(this)
     }
 }
 

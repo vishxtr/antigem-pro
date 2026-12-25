@@ -137,6 +137,115 @@ object JarvisMcp {
             "id" to prop("string", "The item id from jarvis_teams"),
             "action" to prop("string", "approve, deny, always, accept, no or answer"),
             "text" to prop("string", "The answer or a note (optional)")))
+        put(tool("jarvis_teams_create_member",
+            "Create a new AI member in AntiGem's Teams feature with a role, agent CLI, model, access level, and optional SOUL.md instructions.",
+            listOf("name", "agent"),
+            "name" to prop("string", "Unique one-word member name (e.g. Backend, Reviewer, Designer)"),
+            "agent" to prop("string", "Agent CLI: claude, agy, opencode, codex or dsh", listOf("claude", "agy", "opencode", "codex", "dsh")),
+            "role" to prop("string", "Short role title (e.g. \"Android Engineer\")"),
+            "about" to prop("string", "Short description of what this member specializes in"),
+            "model" to prop("string", "Optional model ID override for chats"),
+            "effort" to prop("string", "Optional effort/thinking level override"),
+            "work_model" to prop("string", "Optional model ID override for tasks"),
+            "work_effort" to prop("string", "Optional effort override for tasks"),
+            "access" to prop("string", "Permission level: talk, read, edit (default), auto, or full", listOf("talk", "read", "edit", "auto", "full")),
+            "folder" to prop("string", "Optional default project folder path"),
+            "soul" to prop("string", "Optional SOUL.md persona & working instructions")))
+        put(tool("jarvis_teams_update_member",
+            "Update an existing Teams member's name, role, agent, model, effort, access level, folder, paused state, or SOUL.md instructions.",
+            listOf("member"),
+            "member" to prop("string", "Current member name or id"),
+            "new_name" to prop("string", "Optional new one-word name"),
+            "agent" to prop("string", "Optional new agent CLI: claude, agy, opencode, codex or dsh"),
+            "role" to prop("string", "Optional new role"),
+            "about" to prop("string", "Optional new about description"),
+            "model" to prop("string", "Optional new chat model ID"),
+            "effort" to prop("string", "Optional new effort level"),
+            "access" to prop("string", "Optional new access level: talk, read, edit, auto, or full"),
+            "folder" to prop("string", "Optional new folder path"),
+            "paused" to prop("boolean", "Optional paused flag"),
+            "soul" to prop("string", "Optional replacement SOUL.md instructions")))
+        put(tool("jarvis_teams_delete_member",
+            "Delete a Teams member by name or id.",
+            listOf("member"),
+            "member" to prop("string", "Member name or id")))
+        put(tool("jarvis_teams_create_team",
+            "Create a real team in AntiGem's Teams feature (auto-creates its team chat). Create members first with jarvis_teams_create_member if they don't exist.",
+            listOf("name"),
+            "name" to prop("string", "Unique team name (e.g. \"Android Core\")"),
+            "purpose" to prop("string", "What this team owns and builds"),
+            "lead" to prop("string", "Optional lead member name or id"),
+            "members" to JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")).put("description", "Member names or ids to include")))
+        put(tool("jarvis_teams_update_team",
+            "Update a team's name, purpose, lead, folder, reach (leads/everyone), or paused state.",
+            listOf("team"),
+            "team" to prop("string", "Current team name or id"),
+            "new_name" to prop("string", "Optional new team name"),
+            "purpose" to prop("string", "Optional new purpose"),
+            "lead" to prop("string", "Optional new lead member name or id"),
+            "folder" to prop("string", "Optional default project folder"),
+            "reach" to prop("string", "leads or everyone", listOf("leads", "everyone")),
+            "paused" to prop("boolean", "Optional paused flag")))
+        put(tool("jarvis_teams_add_member",
+            "Add one or more existing members to a team.",
+            listOf("team", "members"),
+            "team" to prop("string", "Team name or id"),
+            "members" to JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")).put("description", "Member names or ids to add"),
+            "make_lead" to prop("boolean", "Make the first added member the team lead")))
+        put(tool("jarvis_teams_remove_member",
+            "Remove a member from a team.",
+            listOf("team", "member"),
+            "team" to prop("string", "Team name or id"),
+            "member" to prop("string", "Member name or id")))
+        put(tool("jarvis_teams_delete_team",
+            "Delete a team by name or id (members remain).",
+            listOf("team"),
+            "team" to prop("string", "Team name or id")))
+        put(tool("jarvis_teams_create_group",
+            "Create an ad-hoc group chat with selected Teams members.",
+            listOf("title", "members"),
+            "title" to prop("string", "Group chat title"),
+            "members" to JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")).put("description", "Member names or ids"),
+            "host" to prop("string", "Optional host member name or id")))
+        put(tool("jarvis_teams_pause",
+            "Pause or resume one team, or all Teams activity if team is omitted.",
+            listOf("paused"),
+            "paused" to prop("boolean", "true to pause, false to resume"),
+            "team" to prop("string", "Optional team name or id")))
+        put(tool("jarvis_teams_list_tasks",
+            "List Teams tasks (open by default, or all including settled).",
+            emptyList(),
+            "include_settled" to prop("boolean", "Include completed/cancelled tasks"),
+            "limit" to prop("integer", "Max tasks to return (default 25)")))
+        put(tool("jarvis_teams_control_task",
+            "Stop/cancel, retry, or reassign a Teams task by number (#12) or id.",
+            listOf("id", "action"),
+            "id" to prop("string", "Task number or id"),
+            "action" to prop("string", "stop, retry, or reassign", listOf("stop", "retry", "reassign")),
+            "to" to prop("string", "Target member or team name/id (required for reassign)")))
+        put(tool("jarvis_teams_apply_blueprint",
+            "Idempotently deploy a bundled Teams blueprint (default: blueprints/omega-squad.json with 6 specialized members, Omega Squad team, and company autonomy settings).",
+            emptyList(),
+            "asset_path" to prop("string", "Optional asset path (default blueprints/omega-squad.json)")))
+        put(tool("jarvis_android_status",
+            "Check native Android control readiness (Accessibility service, Shizuku/ADB shell access, virtual screen) directly from Jarvis.",
+            emptyList()))
+        put(tool("jarvis_android_ui_tree",
+            "Read the Android UI accessibility tree directly from Jarvis. Defaults to compact=true for fast low-token output. Respects Private Space guards.",
+            emptyList(),
+            "filter" to prop("string", "Optional substring filter"),
+            "all_windows" to prop("boolean", "Include all visible windows"),
+            "max_elements" to prop("integer", "Max elements to return (default 200)"),
+            "compact" to prop("boolean", "Compact token-saving format (default true)"),
+            "screen" to prop("string", "main or virtual (default: virtual when enabled)")))
+        put(tool("jarvis_android_batch",
+            "Run a fast sequence of native Android actions in ONE round-trip directly from Jarvis (tap, type_text, scroll, swipe, global_action, press_key, launch_app, wait_for, sleep). Respects Private Space guards.",
+            listOf("actions"),
+            "actions" to JSONObject().put("type", "array").put("description", "Ordered list of {tool, args} steps"),
+            "continue_on_error" to prop("boolean", "Keep running remaining steps on error (default false)"),
+            "return_tree" to prop("boolean", "Return the updated UI tree at the end (default true)"),
+            "compact" to prop("boolean", "Compact UI tree format (default true)"),
+            "screen" to prop("string", "main or virtual (default: virtual when enabled)")))
         // ---- tasks (Jarvis as a manager)
         put(tool("jarvis_task_start",
             "Start a big, independent job as a TASK in its own new chat that the phone watches for you (a build, a refactor, a bug fix, a long " +
@@ -324,6 +433,199 @@ object JarvisMcp {
                 "(theme_mode, chat_font_scale, floating_bubble…) only when the user allowed it. Approval and security policies cannot be changed here.",
             listOf("key", "value"),
             "key" to prop("string", "Setting key"), "value" to prop("string", "New value")))
+        put(tool("jarvis_list_all_settings",
+            "List every live setting known to Jarvis with its current value, allowed values, read-only/changeable flags, and description.",
+            emptyList(),
+            "only_writable" to prop("boolean", "When true, omit read-only settings"),
+            "filter" to prop("string", "Optional substring filter on key or description")))
+        put(tool("jarvis_set_settings_batch",
+            "Update multiple settings in one call with per-key validation so agents can tune their environment efficiently.",
+            listOf("changes"),
+            "changes" to JSONObject().put("type", "object").put("description", "Object mapping setting key -> new string value")))
+        put(tool("jarvis_settings_history",
+            "List recent autonomous settings changes (up to 50) with old/new values and timestamps so you can inspect or roll back.",
+            emptyList(),
+            "limit" to prop("integer", "Maximum entries to return (default 15, max 50)")))
+        put(tool("jarvis_rollback_settings",
+            "Undo the most recent autonomous settings change(s) from the audit log.",
+            emptyList(),
+            "count" to prop("integer", "How many recent changes to roll back (default 1)")))
+        put(tool("jarvis_handoff_to_agent",
+            "Seamlessly switch an active chat or task mid-flight to another coding agent (e.g. from agy to opencode when quota ends) without losing context. Captures recent transcript, task goal, project folder, and live git status/diff summary, stops the source turn, and resumes on the target agent.",
+            listOf("to_agent"),
+            "to_agent" to prop("string", "Target agent CLI: claude, agy, opencode, codex or dsh", listOf("claude", "agy", "opencode", "codex", "dsh")),
+            "id" to prop("string", "Source chat or task id (defaults to active chat on screen)"),
+            "to_model" to prop("string", "Optional target model ID override"),
+            "effort" to prop("string", "Optional effort/thinking level override"),
+            "reason" to prop("string", "Short reason for handoff (e.g. quota_exhausted, second_opinion, user_request)"),
+            "stop_source" to prop("boolean", "Stop the source chat/task before continuing (default true)"),
+            "open" to prop("boolean", "Open the new chat on screen (default true)")))
+        put(tool("jarvis_sync_shared_skills",
+            "Make every installed skill available to ALL 5 coding agents (claude, codex, agy, opencode, dsh) by syncing across all agent skill directories and ~/.agents/skills.",
+            emptyList(),
+            "overwrite_older" to prop("boolean", "When true, overwrite older SKILL.md copies with the newest version (default true)")))
+        put(tool("jarvis_session_list",
+            "List unified logical sessions shared across all 5 coding agents (showing every linked agent run).",
+            emptyList(),
+            "limit" to prop("integer", "Max sessions to return (default 15)")))
+        put(tool("jarvis_session_attach",
+            "Resume or attach a new agent turn onto an existing shared session ID without losing context.",
+            listOf("session_id", "to_agent"),
+            "session_id" to prop("string", "Shared session ID from jarvis_session_list"),
+            "to_agent" to prop("string", "Target agent CLI: claude, agy, opencode, codex or dsh", listOf("claude", "agy", "opencode", "codex", "dsh")),
+            "reason" to prop("string", "Reason for resuming")))
+        put(tool("jarvis_memory_put",
+            "Save a shared fact, decision, constraint, or bug note accessible to ALL 5 coding agents.",
+            listOf("key", "content"),
+            "key" to prop("string", "Short topic key"),
+            "content" to prop("string", "Fact/decision to remember"),
+            "scope" to prop("string", "global (default) or project tag"),
+            "pinned" to prop("boolean", "Pin so it is always included in handoff context")))
+        put(tool("jarvis_memory_search",
+            "Search shared cross-agent memory (returns pinned + best matches).",
+            emptyList(),
+            "query" to prop("string", "Search words (omit to list recent/pinned)"),
+            "scope" to prop("string", "Optional project tag"),
+            "limit" to prop("integer", "Max items (default 12)")))
+        put(tool("jarvis_rules_get", "Read the unified user rulebook (~/.agents/RULES.md) shared across all agents."))
+        put(tool("jarvis_rules_set",
+            "Update the unified user rulebook (~/.agents/RULES.md) applied across all agents.",
+            listOf("rules"),
+            "rules" to prop("string", "Markdown rules text")))
+        put(tool("jarvis_quota_status",
+            "Inspect fallback priority order, Ask-vs-Auto switch mode, and cooldown/availability of all 5 agents."))
+        put(tool("jarvis_set_fallback_order",
+            "Set the fallback agent priority order (e.g. [\"agy\",\"opencode\",\"claude\",\"codex\",\"dsh\"]) and optionally auto-switch mode.",
+            emptyList(),
+            "order" to JSONObject().put("type", "array").put("description", "Ordered list of agent names"),
+            "auto_switch" to prop("boolean", "true = auto handoff on quota error; false = ask user first")))
+        put(tool("jarvis_request_security_change",
+            "Request explicit ONE-TIME user approval to change a security/app-control setting (like allow_setting_changes). Records the grant and audit log.",
+            listOf("key", "value"),
+            "key" to prop("string", "Security setting key (e.g. allow_setting_changes)"),
+            "value" to prop("string", "Proposed value (e.g. true or false)"),
+            "scope" to prop("string", "Approval scope: session, 24h, or always", listOf("session", "24h", "always")),
+            "reason" to prop("string", "Why this change is needed")))
+        put(tool("jarvis_apply_profile",
+            "Apply a built-in AntiGem Pro settings profile (coding_focus, voice_hands_free, battery_saver) with full audit logging.",
+            listOf("profile"),
+            "profile" to prop("string", "Profile id or name")))
+        // ---- high-speed IPC & custom coordination tools
+        put(tool("ipc_publish",
+            "Broadcast a typed topic event (e.g. build.done, task.failed, need.review) on ProEventBus so waiting agents wake immediately.",
+            listOf("topic"),
+            "topic" to prop("string", "Topic name"),
+            "payload" to prop("string", "Compact message or JSON pointer")))
+        put(tool("ipc_wait_event",
+            "Wait with ZERO LLM tokens and zero polling until a matching ProEventBus event arrives or timeout expires.",
+            emptyList(),
+            "topic" to prop("string", "Optional topic prefix filter"),
+            "match" to prop("string", "Optional substring filter"),
+            "timeout_ms" to prop("integer", "Max wait in ms (default 15000, max 60000)")))
+        put(tool("ipc_recent_events",
+            "Read the most recent ProEventBus events (optionally filtered by topic prefix).",
+            emptyList(),
+            "topic" to prop("string", "Optional topic prefix"),
+            "limit" to prop("integer", "Max events (default 15)")))
+        put(tool("ipc_lock_acquire",
+            "Claim an advisory TTL file/branch lease before editing so parallel Team agents never collide.",
+            listOf("path"),
+            "path" to prop("string", "File or directory path"),
+            "ttl_seconds" to prop("integer", "Lease TTL in seconds (default 300)")))
+        put(tool("ipc_lock_release",
+            "Release a held file lease immediately after editing.",
+            listOf("path"),
+            "path" to prop("string", "File or directory path")))
+        put(tool("ipc_lock_list",
+            "List all currently active advisory file leases with owner and remaining TTL."))
+        put(tool("ipc_status",
+            "Live health snapshot of UnixIpcServer socket, connected CLI clients, event count, and active file leases."))
+        put(tool("git_checkpoint_save",
+            "Save a lightweight named git checkpoint before risky edits so any agent can roll back cleanly.",
+            emptyList(),
+            "label" to prop("string", "Short checkpoint label")))
+        put(tool("git_checkpoint_rollback",
+            "List or restore the latest AntiGem Pro git checkpoint in the active project.",
+            emptyList(),
+            "apply" to prop("boolean", "true = apply latest stash checkpoint; false = list checkpoints only")))
+        put(tool("build_test_digest",
+            "Run a build/test command locally in the active project and return ONLY failing/error lines (~90% fewer tokens).",
+            listOf("command"),
+            "command" to prop("string", "Shell command, e.g. ./gradlew test"),
+            "timeout_seconds" to prop("integer", "Timeout in seconds (default 120, max 300)")))
+        put(tool("app_diagnose_health",
+            "One-call diagnostic snapshot of AntiGem Pro: IPC socket, active leases, shared memory/rules, quota cooldowns, token savings, and accessibility state."))
+        put(tool("github_backup_now",
+            "Export a secret-scrubbed backup of RULES.md, shared memory, UI macros, fallback order, and profiles to ~/antipro-state (and git push if repo initialized).",
+            emptyList(),
+            "push" to prop("boolean", "Attempt git commit & push if ~/antipro-state/.git exists (default true)")))
+        put(tool("github_restore_config",
+            "Restore RULES.md, shared memory, UI macros, and fallback settings from ~/antipro-state (optionally git pull first).",
+            emptyList(),
+            "pull" to prop("boolean", "Attempt git pull before restoring if ~/antipro-state/.git exists (default true)")))
+        put(tool("github_sync_status",
+            "Show the current backup bundle status and manifest at ~/antipro-state."))
+        put(tool("repo_outline_map",
+            "Return a compact symbol/file map (classes, functions, line numbers only) for the active project (~90% fewer tokens than reading whole files).",
+            emptyList(),
+            "filter" to prop("string", "Optional path substring filter"),
+            "max_files" to prop("integer", "Max files to map (default 60)")))
+        put(tool("workflow_list",
+            "List built-in multi-domain workflows (coding, debugging, git, ffmpeg/video pipelines)."))
+        put(tool("workflow_run",
+            "Run a built-in workflow pipeline with zero-token IPC events and digested output.",
+            listOf("id"),
+            "id" to prop("string", "Workflow id from workflow_list"),
+            "input" to prop("string", "Optional INPUT path/value"),
+            "output" to prop("string", "Optional OUTPUT path/value")))
+        put(tool("media_ffmpeg_run",
+            "Run an ffmpeg command in the active project/home directory, emit media.render.done on ProEventBus, and return compact digested output.",
+            listOf("args"),
+            "args" to prop("string", "Arguments passed to ffmpeg (e.g. -version or -i in.mp4 ... out.mp4)")))
+        put(tool("voice_engine_status",
+            "Inspect the active voice engine tier (Tier A Cloud / Tier B Offline ONNX / Tier C Silent Android + Lexicon) and custom lexicon count."))
+        put(tool("voice_lexicon_add",
+            "Add a custom speech-to-text auto-correction rule (e.g. heard=\"anti gem\" -> replacement=\"AntiGem\").",
+            listOf("heard", "replacement"),
+            "heard" to prop("string", "Commonly misheard phrase"),
+            "replacement" to prop("string", "Exact intended spelling")))
+        put(tool("voice_lexicon_list", "List active speech-to-text correction rules."))
+        put(tool("provider_vault_list",
+            "List custom LLM providers stored in the app-private ProviderVault (keys are never exposed or backed up to GitHub)."))
+        put(tool("provider_vault_save",
+            "Save a custom OpenAI-compatible/Anthropic/Ollama/AI Studio provider in app-private storage and export non-secret OpenCode config.",
+            listOf("id", "base_url", "model"),
+            "id" to prop("string", "Short provider id, e.g. openrouter, groq, ollama, aistudio"),
+            "name" to prop("string", "Display name"),
+            "base_url" to prop("string", "API base URL"),
+            "model" to prop("string", "Default model id"),
+            "api_key" to prop("string", "Optional API key (stored app-private only, never committed to git)")))
+        put(tool("worktree_create",
+            "Create an isolated git worktree under .worktrees/<name> on branch antipro/<name> so parallel agents never collide.",
+            listOf("name"),
+            "name" to prop("string", "Short worktree/branch name")))
+        put(tool("worktree_list", "List all git worktrees in the active repository."))
+        put(tool("worktree_remove",
+            "Remove an isolated git worktree created by worktree_create.",
+            listOf("name"),
+            "name" to prop("string", "Worktree name"),
+            "force" to prop("boolean", "Force removal even with uncommitted files")))
+        put(tool("provider_vault_sync_all",
+            "Export saved custom LLM providers (0600 owner-only files, excluded from GitHub) to opencode, claude, codex, and dsh."))
+        put(tool("swarm_spawn_parallel",
+            "Spawn multiple subtasks simultaneously across coding agents, optionally isolating each in its own git worktree.",
+            listOf("tasks"),
+            "tasks" to JSONObject().put("type", "array").put("description", "List of {agent, goal, title, worktree}"),
+            "use_worktrees" to prop("boolean", "Create isolated .worktrees/<name> per task (default false)")))
+        put(tool("swarm_collect_results",
+            "Wait with 0 LLM polling (via ProEventBus) until spawned task IDs finish or timeout, then return one compact summary.",
+            listOf("task_ids"),
+            "task_ids" to JSONObject().put("type", "array").put("description", "Task IDs returned by swarm_spawn_parallel"),
+            "timeout_ms" to prop("integer", "Max wait in ms (default 60000, max 300000)")))
+        put(tool("rust_vs_kotlin_bench",
+            "Run a live on-device benchmark comparing Rust libantipro_core.so vs pure Kotlin across UI diff, log digest, and sensitive redaction.",
+            emptyList(),
+            "iterations" to prop("integer", "Number of iterations (default 100, max 1000)")))
         // ---- permissions
         put(tool("jarvis_list_permissions",
             "Requests waiting for approval in the chats Jarvis can reach (the Jarvis chat, tasks, chats it drives, and the chat on screen), with the exact action and a risk level.",
@@ -482,6 +784,98 @@ object JarvisMcp {
                     .fold({ text(it) }, { error(it.message ?: "failed") })
                 "jarvis_teams_answer" -> ai.antigem.data.teams.JarvisTeams.answer(args.optString("id"), args.optString("action"), args.optString("text"))
                     .fold({ text(it) }, { error(it.message ?: "failed") })
+                "jarvis_teams_create_member" -> ai.antigem.data.teams.JarvisTeams.createMember(
+                    name = args.optString("name"),
+                    agent = args.optString("agent"),
+                    role = args.optString("role"),
+                    about = args.optString("about"),
+                    model = args.optString("model"),
+                    effort = args.optString("effort"),
+                    workModel = args.optString("work_model"),
+                    workEffort = args.optString("work_effort"),
+                    soul = args.optString("soul"),
+                    access = args.optString("access").ifBlank { "edit" },
+                    folder = args.optString("folder").ifBlank { null }
+                ).fold({ text(it) }, { error(it.message ?: "failed") })
+                "jarvis_teams_update_member" -> ai.antigem.data.teams.JarvisTeams.updateMember(
+                    nameOrId = args.optString("member"),
+                    newName = args.optString("new_name").takeIf { args.has("new_name") },
+                    agent = args.optString("agent").takeIf { args.has("agent") },
+                    role = args.optString("role").takeIf { args.has("role") },
+                    about = args.optString("about").takeIf { args.has("about") },
+                    model = args.optString("model").takeIf { args.has("model") },
+                    effort = args.optString("effort").takeIf { args.has("effort") },
+                    access = args.optString("access").takeIf { args.has("access") },
+                    folder = if (args.has("folder")) args.optString("folder") else null,
+                    paused = if (args.has("paused")) args.optBoolean("paused") else null,
+                    soul = if (args.has("soul")) args.optString("soul") else null
+                ).fold({ text(it) }, { error(it.message ?: "failed") })
+                "jarvis_teams_delete_member" -> ai.antigem.data.teams.JarvisTeams.deleteMember(args.optString("member"))
+                    .fold({ text(it) }, { error(it.message ?: "failed") })
+                "jarvis_teams_create_team" -> ai.antigem.data.teams.JarvisTeams.createTeam(
+                    name = args.optString("name"),
+                    purpose = args.optString("purpose"),
+                    lead = args.optString("lead").ifBlank { null },
+                    memberNames = args.optJSONArray("members")?.let { arr -> (0 until arr.length()).map { arr.optString(it) } }.orEmpty()
+                ).fold({ text(it) }, { error(it.message ?: "failed") })
+                "jarvis_teams_update_team" -> ai.antigem.data.teams.JarvisTeams.updateTeam(
+                    nameOrId = args.optString("team"),
+                    newName = args.optString("new_name").takeIf { args.has("new_name") },
+                    purpose = args.optString("purpose").takeIf { args.has("purpose") },
+                    lead = args.optString("lead").takeIf { args.has("lead") },
+                    folder = if (args.has("folder")) args.optString("folder") else null,
+                    reach = args.optString("reach").takeIf { args.has("reach") },
+                    paused = if (args.has("paused")) args.optBoolean("paused") else null
+                ).fold({ text(it) }, { error(it.message ?: "failed") })
+                "jarvis_teams_add_member" -> ai.antigem.data.teams.JarvisTeams.addMembersToTeam(
+                    teamNameOrId = args.optString("team"),
+                    memberNames = args.optJSONArray("members")?.let { arr -> (0 until arr.length()).map { arr.optString(it) } }.orEmpty(),
+                    makeLead = args.optBoolean("make_lead", false)
+                ).fold({ text(it) }, { error(it.message ?: "failed") })
+                "jarvis_teams_remove_member" -> ai.antigem.data.teams.JarvisTeams.removeMemberFromTeam(
+                    teamNameOrId = args.optString("team"),
+                    memberNameOrId = args.optString("member")
+                ).fold({ text(it) }, { error(it.message ?: "failed") })
+                "jarvis_teams_delete_team" -> ai.antigem.data.teams.JarvisTeams.deleteTeam(args.optString("team"))
+                    .fold({ text(it) }, { error(it.message ?: "failed") })
+                "jarvis_teams_create_group" -> ai.antigem.data.teams.JarvisTeams.createGroup(
+                    title = args.optString("title"),
+                    memberNames = args.optJSONArray("members")?.let { arr -> (0 until arr.length()).map { arr.optString(it) } }.orEmpty(),
+                    host = args.optString("host").ifBlank { null }
+                ).fold({ text(it) }, { error(it.message ?: "failed") })
+                "jarvis_teams_pause" -> ai.antigem.data.teams.JarvisTeams.setPaused(
+                    paused = args.optBoolean("paused"),
+                    team = args.optString("team").ifBlank { null }
+                ).fold({ text(it) }, { error(it.message ?: "failed") })
+                "jarvis_teams_list_tasks" -> ai.antigem.data.teams.JarvisTeams.listTasks(
+                    includeSettled = args.optBoolean("include_settled", false),
+                    limit = args.optInt("limit", 25)
+                ).fold({ text(it) }, { error(it.message ?: "failed") })
+                "jarvis_teams_control_task" -> ai.antigem.data.teams.JarvisTeams.controlTask(
+                    idOrNum = args.optString("id"),
+                    action = args.optString("action"),
+                    to = args.optString("to").ifBlank { null }
+                ).fold({ text(it) }, { error(it.message ?: "failed") })
+                "jarvis_teams_apply_blueprint" -> ai.antigem.data.teams.JarvisTeams.applyBlueprint(
+                    context = context,
+                    assetPath = args.optString("asset_path").ifBlank { "blueprints/omega-squad.json" }
+                ).fold({ text(it) }, { error(it.message ?: "failed") })
+                "jarvis_android_status" -> ai.antigem.data.automation.AndroidAutomation.call(
+                    context, "android_get_status", JSONObject()
+                )
+                "jarvis_android_ui_tree" -> ai.antigem.data.automation.AndroidAutomation.call(
+                    context, "android_get_ui_tree",
+                    JSONObject().apply {
+                        if (args.has("filter")) put("filter", args.optString("filter"))
+                        if (args.has("all_windows")) put("all_windows", args.optBoolean("all_windows"))
+                        put("max_elements", args.optInt("max_elements", 200))
+                        put("compact", args.optBoolean("compact", true))
+                        if (args.has("screen")) put("screen", args.optString("screen"))
+                    }
+                )
+                "jarvis_android_batch" -> ai.antigem.data.automation.AndroidAutomation.call(
+                    context, "android_batch", args
+                )
                 "jarvis_help" -> text((if (textChat) JarvisSkill.commandGuide() else JarvisSkill.guide()) + "\n\n## jarvis_mcp tools\n" + JarvisSkill.catalog())
                 "jarvis_task_start" -> taskStart(args, caller)
                 "jarvis_task_list" -> taskList(args, caller)
@@ -629,7 +1023,218 @@ object JarvisMcp {
                     text("Permission mode is now $mode.")
                 }
                 "jarvis_get_setting" -> getSetting(args)
-                "jarvis_set_setting" -> setSetting(args)
+                "jarvis_set_setting" -> setSetting(context, args)
+                "jarvis_list_all_settings" -> listAllSettings(args)
+                "jarvis_set_settings_batch" -> setSettingsBatch(context, args)
+                "jarvis_settings_history" -> settingsHistory(context, args)
+                "jarvis_rollback_settings" -> rollbackSettings(context, args)
+                "jarvis_handoff_to_agent" -> handoffToAgent(args, caller)
+                "jarvis_sync_shared_skills" -> syncSharedSkills(context, args)
+                "jarvis_session_list" -> sessionList(args)
+                "jarvis_session_attach" -> sessionAttach(args, caller)
+                "jarvis_memory_put" -> memoryPut(args, caller)
+                "jarvis_memory_search" -> memorySearch(args)
+                "jarvis_rules_get" -> text(ai.antigem.data.pro.SharedMemoryStore.getRules().ifBlank { "(empty — no rules saved yet)" })
+                "jarvis_rules_set" -> {
+                    val rules = args.optString("rules")
+                    ai.antigem.data.pro.SharedMemoryStore.setRules(rules)
+                    text("Updated ~/.agents/RULES.md (${rules.length} chars) for all 5 agents.")
+                }
+                "jarvis_quota_status" -> quotaStatus()
+                "jarvis_set_fallback_order" -> setFallbackOrder(context, args)
+                "jarvis_request_security_change" -> requestSecurityChange(context, args)
+                "jarvis_apply_profile" -> applyProfile(context, args)
+                "ipc_publish" -> {
+                    val ev = ai.antigem.data.ipc.ProEventBus.publish(
+                        topic = args.optString("topic"),
+                        payload = args.optString("payload"),
+                        source = caller
+                    )
+                    text("Published #${ev.seq} ${ev.topic}")
+                }
+                "ipc_wait_event" -> {
+                    val ev = ai.antigem.data.ipc.ProEventBus.awaitEvent(
+                        topicPrefix = args.optString("topic"),
+                        containsText = args.optString("match"),
+                        timeoutMs = args.optLong("timeout_ms", 15_000L)
+                    )
+                    if (ev != null) text("Event #${ev.seq} ${ev.topic} [${ev.source}]: ${ev.payload}")
+                    else text("Timed out waiting for IPC event.")
+                }
+                "ipc_recent_events" -> text(
+                    ai.antigem.data.ipc.ProEventBus.formatCompact(
+                        limit = args.optInt("limit", 15),
+                        topicPrefix = args.optString("topic")
+                    )
+                )
+                "ipc_lock_acquire" -> {
+                    val path = args.optString("path").trim()
+                    val ttlMs = args.optLong("ttl_seconds", 300L) * 1000L
+                    when (val r = ai.antigem.data.ipc.FileLeaseManager.acquire(path, caller, ttlMs)) {
+                        is ai.antigem.data.ipc.FileLeaseManager.AcquireResult.Granted ->
+                            text("Lease granted: ${r.lease.path} (${r.lease.remainingSeconds()}s)")
+                        is ai.antigem.data.ipc.FileLeaseManager.AcquireResult.Conflict ->
+                            error("Lease conflict: ${r.holder.path} is held by ${r.holder.owner} (${r.holder.remainingSeconds()}s left)")
+                    }
+                }
+                "ipc_lock_release" -> {
+                    val ok = ai.antigem.data.ipc.FileLeaseManager.release(args.optString("path"), caller)
+                    text(if (ok) "Lease released." else "No matching lease held by $caller.")
+                }
+                "ipc_lock_list" -> {
+                    val list = ai.antigem.data.ipc.FileLeaseManager.list()
+                    if (list.isEmpty()) text("No active file leases.")
+                    else text(list.joinToString("\n") { "- ${it.path} (owner=${it.owner}, ttl=${it.remainingSeconds()}s)" })
+                }
+                "ipc_status" -> json(JSONObject().apply {
+                    put("unix_socket_running", ai.antigem.data.ipc.UnixIpcServer.isRunning())
+                    put("socket_path", ai.antigem.data.ipc.UnixIpcServer.socketPath)
+                    put("connected_cli_clients", ai.antigem.data.ipc.UnixIpcServer.clientCount())
+                    put("events_total", ai.antigem.data.ipc.ProEventBus.totalPublished())
+                    put("active_leases", ai.antigem.data.ipc.FileLeaseManager.list().size)
+                })
+                "git_checkpoint_save" -> gitCheckpointSave(args)
+                "git_checkpoint_rollback" -> gitCheckpointRollback(args)
+                "build_test_digest" -> buildTestDigest(args)
+                "app_diagnose_health" -> diagnoseHealth()
+                "github_backup_now" -> {
+                    val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context)
+                    val res = ai.antigem.data.pro.GitHubConfigSync.exportBundle(home)
+                    val gitMsg = if (args.optBoolean("push", true)) "\n" + ai.antigem.data.pro.GitHubConfigSync.gitSync(home, push = true) else ""
+                    if (res.ok) text("${res.message}$gitMsg") else error(res.message)
+                }
+                "github_restore_config" -> {
+                    val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context)
+                    val pullMsg = if (args.optBoolean("pull", true)) ai.antigem.data.pro.GitHubConfigSync.gitSync(home, push = false) + "\n" else ""
+                    val res = ai.antigem.data.pro.GitHubConfigSync.restoreBundle(context, home)
+                    if (res.ok) text("$pullMsg${res.message}") else error("$pullMsg${res.message}")
+                }
+                "github_sync_status" -> {
+                    val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context)
+                    text(ai.antigem.data.pro.GitHubConfigSync.statusSummary(home))
+                }
+                "repo_outline_map" -> {
+                    val path = IdeDaemonManager.activeProject.value?.path ?: return error("No active project open in IDE.")
+                    val map = withContext(Dispatchers.IO) {
+                        ai.antigem.data.pro.RepoOutlineMapper.mapRepo(
+                            rootDir = java.io.File(path),
+                            filter = args.optString("filter"),
+                            maxFiles = args.optInt("max_files", 60).coerceIn(5, 200)
+                        )
+                    }
+                    text(map)
+                }
+                "workflow_list" -> text(
+                    ai.antigem.data.pro.WorkflowRunner.builtIn.joinToString("\n") { "- ${it.id}: ${it.name} — ${it.description}" }
+                )
+                "workflow_run" -> {
+                    val path = IdeDaemonManager.activeProject.value?.path
+                        ?: ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context).absolutePath
+                    val env = buildMap {
+                        args.optString("input").takeIf { it.isNotBlank() }?.let { put("INPUT", it) }
+                        args.optString("output").takeIf { it.isNotBlank() }?.let { put("OUTPUT", it) }
+                    }
+                    val (code, digest) = withContext(Dispatchers.IO) {
+                        ai.antigem.data.pro.WorkflowRunner.runWorkflow(args.getString("id"), java.io.File(path), env)
+                    }
+                    val out = text("exit=$code\n$digest")
+                    if (code != 0) out.put("isError", true) else out
+                }
+                "media_ffmpeg_run" -> {
+                    val ffArgs = args.optString("args").trim()
+                    if (ffArgs.isEmpty()) return error("args is required")
+                    val safety = ai.antigem.data.automation.DeviceSafetyPolicy.classifyShellCommand("ffmpeg $ffArgs")
+                    if (safety.blocked) return error("Safety policy blocked ffmpeg command: ${safety.reason}")
+                    val path = IdeDaemonManager.activeProject.value?.path
+                        ?: ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context).absolutePath
+                    val out = buildTestDigest(JSONObject().put("command", "ffmpeg $ffArgs").put("timeout_seconds", 240))
+                    if (!out.optBoolean("isError", false)) {
+                        ai.antigem.data.ipc.ProEventBus.publish("media.render.done", "ffmpeg $ffArgs", "media")
+                    }
+                    out
+                }
+                "voice_engine_status" -> {
+                    val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context)
+                    val s = VoiceEngineRouter.status(home)
+                    json(JSONObject()
+                        .put("active_tier", s.activeTier.name)
+                        .put("label", s.activeTier.label)
+                        .put("offline_pack_ready", s.offlinePackReady)
+                        .put("models_dir", s.modelsDir)
+                        .put("lexicon_rule_count", s.lexiconRuleCount))
+                }
+                "voice_lexicon_add" -> {
+                    VoiceLexiconFixer.addRule(args.getString("heard"), args.getString("replacement"))
+                    text("Added lexicon rule: \"${args.getString("heard")}\" -> \"${args.getString("replacement")}\"")
+                }
+                "voice_lexicon_list" -> {
+                    val rules = VoiceLexiconFixer.listRules()
+                    text(rules.entries.joinToString("\n") { "\"${it.key}\" -> \"${it.value}\"" })
+                }
+                "provider_vault_list" -> {
+                    val list = ai.antigem.data.pro.ProviderVault.providers.value
+                    json(JSONObject().apply {
+                        put("count", list.size)
+                        put("providers", JSONArray().apply {
+                            list.forEach { p ->
+                                put(JSONObject()
+                                    .put("id", p.id)
+                                    .put("name", p.name)
+                                    .put("base_url", p.baseUrl)
+                                    .put("model", p.model)
+                                    .put("has_api_key", p.hasApiKey))
+                            }
+                        })
+                    })
+                }
+                "provider_vault_save" -> {
+                    ai.antigem.data.pro.ProviderVault.save(
+                        context = context,
+                        id = args.getString("id"),
+                        name = args.optString("name"),
+                        baseUrl = args.getString("base_url"),
+                        model = args.getString("model"),
+                        apiKey = args.optString("api_key")
+                    )
+                    val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context)
+                    val exportMsg = ai.antigem.data.pro.ProviderVault.exportOpenCodeSnippet(home, context)
+                        .getOrElse { it.message ?: "Saved (export skipped)" }
+                    text("Saved provider '${args.getString("id")}'. $exportMsg")
+                }
+                "worktree_create" -> {
+                    val path = IdeDaemonManager.activeProject.value?.path ?: return error("No active project open in IDE.")
+                    val (code, out) = withContext(Dispatchers.IO) {
+                        ai.antigem.data.pro.WorktreeManager.create(java.io.File(path), args.getString("name"))
+                    }
+                    if (code == 0) text(out) else error(out)
+                }
+                "worktree_list" -> {
+                    val path = IdeDaemonManager.activeProject.value?.path ?: return error("No active project open in IDE.")
+                    val (code, out) = withContext(Dispatchers.IO) {
+                        ai.antigem.data.pro.WorktreeManager.list(java.io.File(path))
+                    }
+                    if (code == 0) text(out) else error(out)
+                }
+                "worktree_remove" -> {
+                    val path = IdeDaemonManager.activeProject.value?.path ?: return error("No active project open in IDE.")
+                    val (code, out) = withContext(Dispatchers.IO) {
+                        ai.antigem.data.pro.WorktreeManager.remove(java.io.File(path), args.getString("name"), args.optBoolean("force", false))
+                    }
+                    if (code == 0) text(out.ifBlank { "Worktree removed." }) else error(out)
+                }
+                "provider_vault_sync_all" -> {
+                    val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context)
+                    ai.antigem.data.pro.ProviderVault.exportAllAgents(home, context)
+                        .fold(onSuccess = { text(it) }, onFailure = { error(it.message ?: "Export failed") })
+                }
+                "swarm_spawn_parallel" -> swarmSpawnParallel(args, caller)
+                "swarm_collect_results" -> swarmCollectResults(args)
+                "rust_vs_kotlin_bench" -> {
+                    val res = withContext(Dispatchers.Default) {
+                        ai.antigem.data.pro.AntiproBenchmark.run(args.optInt("iterations", 100))
+                    }
+                    text(res.formatSummary())
+                }
                 "jarvis_list_permissions" -> listPermissions(caller)
                 "jarvis_resolve_permission" -> text(
                     JarvisController.resolve(
@@ -1662,17 +2267,683 @@ object JarvisMcp {
         })
     }
 
-    private suspend fun setSetting(args: JSONObject): JSONObject {
+    private suspend fun setSetting(context: Context, args: JSONObject): JSONObject {
         val key = args.optString("key").trim().lowercase()
         val v = args.optString("value").trim()
         val s = settings.firstOrNull { it.key == key } ?: return error("Unknown setting. Known: ${settings.filter { !it.readOnly }.joinToString { it.key }}")
         val setter = s.set
         if (s.readOnly || setter == null) return error("$key can only be changed by the user in Settings → Jarvis. Offer to open it (jarvis_open_settings section=jarvis).")
-        if (!s.own && !JarvisPreferences.allowSettingChanges.value) {
-            return error("The user has not allowed Jarvis to change app settings. They can allow it in Settings → Jarvis → Approvals (\"Let Jarvis change app settings\"), or change it themselves in Settings → Themes.")
+        if (!s.own && !JarvisPreferences.allowSettingChanges.value &&
+            !ai.antigem.data.pro.SettingsApprovalStore.hasActiveGrant(key)
+        ) {
+            return error("The user has not allowed Jarvis to change app settings. They can allow it in Settings → Jarvis → Approvals (\"Let Jarvis change app settings\"), or approve this key once via jarvis_request_security_change.")
         }
+        val oldVal = s.get()?.toString()
         setter(v)?.let { return error("$key: $it") }
-        return text("$key set to ${s.get()}.")
+        val newVal = s.get()?.toString()
+        SettingsAuditLog.record(context, key, oldVal, newVal, "jarvis_set_setting")
+        return text("$key set to $newVal.")
+    }
+
+    private suspend fun listAllSettings(args: JSONObject): JSONObject {
+        val onlyWritable = args.optBoolean("only_writable", false)
+        val filter = args.optString("filter").trim().lowercase()
+        val list = settings.filter { s ->
+            (!onlyWritable || (!s.readOnly && s.set != null)) &&
+                (filter.isEmpty() || s.key.contains(filter, true) || s.about.contains(filter, true))
+        }
+        return json(JSONObject().apply {
+            put("app_settings_allowed", JarvisPreferences.allowSettingChanges.value)
+            put("count", list.size)
+            put("settings", JSONArray().apply {
+                list.forEach { s ->
+                    put(JSONObject()
+                        .put("key", s.key)
+                        .put("value", s.get() ?: JSONObject.NULL)
+                        .put("values", s.values)
+                        .put("own", s.own)
+                        .put("read_only", s.readOnly || s.set == null)
+                        .put("about", s.about))
+                }
+            })
+        })
+    }
+
+    private suspend fun setSettingsBatch(context: Context, args: JSONObject): JSONObject {
+        val changes = args.optJSONObject("changes") ?: return error("changes object is required")
+        val updated = JSONArray()
+        val failed = JSONArray()
+        val keys = changes.keys()
+        while (keys.hasNext()) {
+            val rawKey = keys.next()
+            val key = rawKey.trim().lowercase()
+            val value = changes.optString(rawKey).trim()
+            val s = settings.firstOrNull { it.key == key }
+            if (s == null) {
+                failed.put(JSONObject().put("key", key).put("error", "Unknown setting"))
+                continue
+            }
+            val setter = s.set
+            if (s.readOnly || setter == null) {
+                failed.put(JSONObject().put("key", key).put("error", "Read-only; user must change in Settings → Jarvis"))
+                continue
+            }
+            if (!s.own && !JarvisPreferences.allowSettingChanges.value &&
+                !ai.antigem.data.pro.SettingsApprovalStore.hasActiveGrant(key)
+            ) {
+                failed.put(JSONObject().put("key", key).put("error", "App setting changes not allowed (enable in Settings → Jarvis → Approvals or request grant)"))
+                continue
+            }
+            val oldVal = s.get()?.toString()
+            val err = setter(value)
+            if (err != null) {
+                failed.put(JSONObject().put("key", key).put("error", err))
+            } else {
+                val newVal = s.get()?.toString()
+                SettingsAuditLog.record(context, key, oldVal, newVal, "jarvis_set_settings_batch")
+                updated.put(JSONObject().put("key", key).put("old", oldVal ?: JSONObject.NULL).put("value", newVal ?: JSONObject.NULL))
+            }
+        }
+        return json(JSONObject().apply {
+            put("updated_count", updated.length())
+            put("failed_count", failed.length())
+            put("updated", updated)
+            put("failed", failed)
+        })
+    }
+
+    private fun settingsHistory(context: Context, args: JSONObject): JSONObject {
+        val limit = args.optInt("limit", 15).coerceIn(1, 50)
+        val entries = SettingsAuditLog.list(context, limit)
+        return json(JSONObject().apply {
+            put("count", entries.size)
+            put("entries", JSONArray().apply {
+                entries.forEach { e ->
+                    put(JSONObject()
+                        .put("ts", e.ts)
+                        .put("key", e.key)
+                        .put("old", e.oldValue ?: JSONObject.NULL)
+                        .put("new", e.newValue ?: JSONObject.NULL)
+                        .put("source", e.source))
+                }
+            })
+        })
+    }
+
+    private suspend fun rollbackSettings(context: Context, args: JSONObject): JSONObject {
+        val count = args.optInt("count", 1).coerceIn(1, 20)
+        val popped = SettingsAuditLog.popLast(context, count)
+        if (popped.isEmpty()) return error("No recorded setting changes to roll back.")
+        val restored = JSONArray()
+        val failed = JSONArray()
+        for (e in popped) {
+            val s = settings.firstOrNull { it.key == e.key }
+            val setter = s?.set
+            val target = e.oldValue
+            if (s == null || setter == null || target == null) {
+                failed.put(JSONObject().put("key", e.key).put("error", "Cannot restore previous value"))
+                continue
+            }
+            val err = setter(target)
+            if (err != null) failed.put(JSONObject().put("key", e.key).put("error", err))
+            else restored.put(JSONObject().put("key", e.key).put("restored_to", s.get() ?: target))
+        }
+        return json(JSONObject().apply {
+            put("restored_count", restored.length())
+            put("failed_count", failed.length())
+            put("restored", restored)
+            put("failed", failed)
+        })
+    }
+
+    /** Public UI wrapper to undo the most recent Jarvis setting change. */
+    suspend fun rollbackLastSettingsFromUi(context: Context): Result<String> = runCatching {
+        val res = rollbackSettings(context, JSONObject().put("count", 1))
+        if (res.optBoolean("isError", false)) {
+            error(res.optJSONArray("content")?.optJSONObject(0)?.optString("text") ?: "Nothing to undo")
+        }
+        val text = res.optJSONArray("content")?.optJSONObject(0)?.optString("text").orEmpty()
+        val obj = runCatching { JSONObject(text) }.getOrNull()
+        val first = obj?.optJSONArray("restored")?.optJSONObject(0)
+        if (first != null) "Restored ${first.optString("key")} → ${first.optString("restored_to")}"
+        else "Nothing restored"
+    }
+
+    /** Seamlessly hand off an active chat or task mid-flight to another agent with transcript, shared memory, RULES.md, and git delta. */
+    private suspend fun handoffToAgent(args: JSONObject, caller: String): JSONObject {
+        val targetAgent = when (args.optString("to_agent").trim().lowercase()) {
+            "claude", "claude_code", "claudecode" -> AgentKind.CLAUDE
+            "agy", "antigravity" -> AgentKind.AGY
+            "opencode", "open_code" -> AgentKind.OPENCODE
+            "codex", "openai" -> AgentKind.CODEX
+            "dsh", "deepseek", "deepseek_harness" -> AgentKind.DSH
+            else -> return error("Unknown to_agent. Use claude, agy, opencode, codex or dsh.")
+        }
+        val sourceId = resolveId(args) ?: return error("No active chat or task found to hand off. Pass id explicitly.")
+        val sourceTask = JarvisTasks.find(sourceId)
+        val sourceAgent = sourceTask?.agent ?: JarvisController.agentOfChat(sourceId)
+        if (sourceAgent == targetAgent) {
+            return error("Source is already running on ${targetAgent.name.lowercase()}. Pick a different to_agent.")
+        }
+        val stopSource = args.optBoolean("stop_source", true)
+        val openNew = args.optBoolean("open", true)
+        val reason = args.optString("reason").trim().ifEmpty { "mid-task agent switch" }
+        val toModel = args.optString("to_model").trim().ifEmpty { null }
+        val effort = args.optString("effort").trim().ifEmpty { null }
+        val projectPath = sourceTask?.project?.takeIf { it.isNotBlank() } ?: IdeDaemonManager.activeProject.value?.path
+
+        val transcript = runCatching {
+            val msgs = JarvisController.readChat(sourceId)
+            ai.antigem.data.teams.run.FreshChats.transcriptOf(msgs, maxChars = 10_000)
+        }.getOrDefault("")
+
+        if (stopSource) {
+            runCatching { JarvisController.stopChat(sourceId) }
+        }
+        if (reason.contains("quota", ignoreCase = true) || reason.contains("429")) {
+            ai.antigem.data.pro.QuotaWatcher.markExhausted(sourceAgent)
+        }
+
+        val gitSnapshot = withContext(Dispatchers.IO) {
+            val dir = projectPath?.let { java.io.File(it) } ?: return@withContext ""
+            if (!dir.isDirectory || !java.io.File(dir, ".git").exists()) return@withContext ""
+            runCatching {
+                val proc = ProcessBuilder("sh", "-c", "git status --short && echo '---' && git diff --stat")
+                    .directory(dir)
+                    .redirectErrorStream(true)
+                    .start()
+                val ok = proc.waitFor(4, java.util.concurrent.TimeUnit.SECONDS)
+                if (!ok) { proc.destroyForcibly(); return@runCatching "" }
+                proc.inputStream.bufferedReader().readText().trim().take(2_500)
+            }.getOrDefault("")
+        }
+
+        val sharedMemory = ai.antigem.data.pro.SharedMemoryStore.buildContextSnippet(projectPath)
+        val existingSession = ai.antigem.data.pro.SharedSessionStore.findByChat(sourceId)
+        val title = sourceTask?.title?.takeIf { it.isNotBlank() }
+            ?: existingSession?.title?.takeIf { it.isNotBlank() }
+            ?: "Handoff from ${sourceAgent.name.lowercase()}"
+        val originalGoal = sourceTask?.goal?.takeIf { it.isNotBlank() } ?: existingSession?.goal.orEmpty()
+
+        val goal = buildString {
+            appendLine("Continue the exact task below from ${sourceAgent.name.lowercase()} (reason: $reason).")
+            appendLine("Do NOT redo finished work—inspect current files first and finish the remaining steps efficiently.")
+            if (originalGoal.isNotBlank()) {
+                appendLine()
+                appendLine("## Original goal")
+                appendLine(originalGoal.take(3_000))
+            }
+            if (sharedMemory.isNotBlank()) {
+                appendLine()
+                appendLine(sharedMemory)
+            }
+            if (gitSnapshot.isNotBlank()) {
+                appendLine()
+                appendLine("## Current git status & diff stat")
+                appendLine("```")
+                appendLine(gitSnapshot)
+                appendLine("```")
+            }
+            if (transcript.isNotBlank()) {
+                appendLine()
+                appendLine("## Recent conversation context")
+                appendLine(transcript)
+            }
+        }.trim()
+
+        val newTask = JarvisTasks.start(
+            agent = targetAgent,
+            goal = goal,
+            title = title.take(55),
+            modelId = toModel,
+            projectPath = projectPath,
+            owner = caller,
+            team = sourceTask?.team.orEmpty(),
+            effort = effort
+        )
+        val shared = ai.antigem.data.pro.SharedSessionStore.linkHandoff(
+            sourceChatId = sourceId,
+            sourceAgent = sourceAgent,
+            targetChatId = newTask.id,
+            targetAgent = targetAgent,
+            title = title,
+            projectPath = projectPath,
+            goal = originalGoal,
+            reason = reason,
+            checkpoint = gitSnapshot.ifBlank { transcript.takeLast(1_500) }
+        )
+        if (openNew) {
+            JarvisController.vm.selectConversation(newTask.id)
+            JarvisController.vm.requestViewMode("CHAT")
+        }
+        return json(JSONObject().apply {
+            put("shared_session_id", shared.id)
+            put("linked_runs", shared.runs.size)
+            put("from_id", sourceId)
+            put("from_agent", sourceAgent.name.lowercase())
+            put("to_id", newTask.id)
+            put("to_agent", targetAgent.name.lowercase())
+            put("project", projectPath ?: JSONObject.NULL)
+            put("stopped_source", stopSource)
+            put("has_git_snapshot", gitSnapshot.isNotBlank())
+            put("has_shared_memory", sharedMemory.isNotBlank())
+            put("transcript_chars", transcript.length)
+            val releasedLeases = ai.antigem.data.ipc.FileLeaseManager.releaseOwner(sourceId) +
+                ai.antigem.data.ipc.FileLeaseManager.releaseOwner(sourceAgent.name.lowercase())
+            put("released_leases", releasedLeases)
+            ai.antigem.data.ipc.ProEventBus.publish(
+                topic = "session.handoff",
+                payload = "${sourceAgent.name.lowercase()} -> ${targetAgent.name.lowercase()} (${shared.id}) reason=$reason",
+                source = caller
+            )
+        })
+    }
+
+    private fun sessionList(args: JSONObject): JSONObject {
+        val list = ai.antigem.data.pro.SharedSessionStore.listRecent(args.optInt("limit", 15))
+        return json(JSONObject().apply {
+            put("count", list.size)
+            put("sessions", JSONArray().apply {
+                list.forEach { s ->
+                    put(JSONObject()
+                        .put("id", s.id)
+                        .put("title", s.title)
+                        .put("project", s.projectPath ?: JSONObject.NULL)
+                        .put("current_agent", s.currentRun?.agent?.name?.lowercase() ?: JSONObject.NULL)
+                        .put("current_chat_id", s.currentRun?.chatId ?: JSONObject.NULL)
+                        .put("runs", JSONArray(s.runs.map { "${it.agent.name.lowercase()}:${it.chatId}" })))
+                }
+            })
+        })
+    }
+
+    private suspend fun sessionAttach(args: JSONObject, caller: String): JSONObject {
+        val sid = args.optString("session_id").trim()
+        val session = ai.antigem.data.pro.SharedSessionStore.findById(sid)
+            ?: return error("Unknown shared session_id: $sid")
+        val latest = session.currentRun ?: return error("Session $sid has no linked runs yet.")
+        val handoffArgs = JSONObject()
+            .put("id", latest.chatId)
+            .put("to_agent", args.optString("to_agent"))
+            .put("reason", args.optString("reason", "session_attach"))
+            .put("stop_source", false)
+            .put("open", true)
+        return handoffToAgent(handoffArgs, caller)
+    }
+
+    private fun memoryPut(args: JSONObject, caller: String): JSONObject {
+        val item = ai.antigem.data.pro.SharedMemoryStore.put(
+            key = args.optString("key"),
+            content = args.optString("content"),
+            scope = args.optString("scope", "global"),
+            pinned = args.optBoolean("pinned", false),
+            sourceAgent = caller
+        )
+        return json(JSONObject()
+            .put("id", item.id)
+            .put("key", item.key)
+            .put("scope", item.scope)
+            .put("pinned", item.pinned))
+    }
+
+    private fun memorySearch(args: JSONObject): JSONObject {
+        val hits = ai.antigem.data.pro.SharedMemoryStore.search(
+            query = args.optString("query"),
+            scope = args.optString("scope").ifBlank { null },
+            limit = args.optInt("limit", 12)
+        )
+        return json(JSONObject().apply {
+            put("count", hits.size)
+            put("items", JSONArray().apply {
+                hits.forEach { m ->
+                    put(JSONObject()
+                        .put("id", m.id)
+                        .put("key", m.key)
+                        .put("content", m.content)
+                        .put("scope", m.scope)
+                        .put("pinned", m.pinned)
+                        .put("source", m.sourceAgent))
+                }
+            })
+        })
+    }
+
+    private fun quotaStatus(): JSONObject {
+        val order = ai.antigem.data.pro.QuotaWatcher.fallbackOrder.value
+        return json(JSONObject().apply {
+            put("auto_switch", ai.antigem.data.pro.QuotaWatcher.autoSwitch.value)
+            put("fallback_order", JSONArray(order.map { it.name.lowercase() }))
+            put("agents", JSONArray().apply {
+                order.forEach { kind ->
+                    val cd = ai.antigem.data.pro.QuotaWatcher.remainingCooldownSeconds(kind)
+                    put(JSONObject()
+                        .put("agent", kind.name.lowercase())
+                        .put("available", cd == 0L)
+                        .put("cooldown_seconds", cd))
+                }
+            })
+        })
+    }
+
+    private fun setFallbackOrder(context: Context, args: JSONObject): JSONObject {
+        val arr = args.optJSONArray("order")
+        if (arr != null && arr.length() > 0) {
+            val parsed = (0 until arr.length()).mapNotNull { i ->
+                when (arr.optString(i).trim().lowercase()) {
+                    "claude", "claude_code" -> AgentKind.CLAUDE
+                    "agy", "antigravity" -> AgentKind.AGY
+                    "opencode", "open_code" -> AgentKind.OPENCODE
+                    "codex", "openai" -> AgentKind.CODEX
+                    "dsh", "deepseek" -> AgentKind.DSH
+                    else -> null
+                }
+            }
+            if (parsed.isNotEmpty()) ai.antigem.data.pro.QuotaWatcher.setFallbackOrder(context, parsed)
+        }
+        if (args.has("auto_switch")) {
+            ai.antigem.data.pro.QuotaWatcher.setAutoSwitch(context, args.optBoolean("auto_switch"))
+        }
+        return quotaStatus()
+    }
+
+    private suspend fun requestSecurityChange(context: Context, args: JSONObject): JSONObject {
+        val key = args.optString("key").trim().lowercase()
+        val value = args.optString("value").trim()
+        val scope = args.optString("scope", "24h").trim().lowercase()
+        val reason = args.optString("reason").trim().ifEmpty { "Requested by agent" }
+        val allowed = ai.antigem.data.pro.SecurityGatekeeper.checkOrAsk(
+            context = context,
+            grantKey = key,
+            proposedValue = value,
+            title = "Approve security setting change?",
+            message = "Setting: $key\nNew value: $value\nScope: $scope\nReason: $reason",
+            scope = scope,
+            reason = reason
+        )
+        if (!allowed) {
+            return error("User declined security setting change: $key -> $value")
+        }
+        when (key) {
+            "allow_setting_changes", "jarvis_allow_setting_changes" -> {
+                val enabled = value.equals("true", true) || value == "1" || value.equals("on", true)
+                val oldVal = JarvisPreferences.allowSettingChanges.value.toString()
+                JarvisPreferences.allowSettingChanges.set(enabled)
+                SettingsAuditLog.record(context, key, oldVal, enabled.toString(), "security_approved:$scope")
+                ai.antigem.data.pro.SettingsApprovalStore.recordGrant(context, key, enabled.toString(), scope, reason)
+                return text("Approved ($scope): $key set to $enabled.")
+            }
+            "auto_switch_on_quota" -> {
+                val enabled = value.equals("true", true) || value == "1" || value.equals("on", true)
+                val oldVal = ai.antigem.data.pro.QuotaWatcher.autoSwitch.value.toString()
+                ai.antigem.data.pro.QuotaWatcher.setAutoSwitch(context, enabled)
+                SettingsAuditLog.record(context, key, oldVal, enabled.toString(), "security_approved:$scope")
+                ai.antigem.data.pro.SettingsApprovalStore.recordGrant(context, key, enabled.toString(), scope, reason)
+                return text("Approved ($scope): $key set to $enabled.")
+            }
+            else -> {
+                val s = settings.firstOrNull { it.key == key }
+                    ?: return error("Unknown security setting '$key'. Supported: allow_setting_changes, auto_switch_on_quota, or any writable setting key.")
+                val setter = s.set ?: return error("$key cannot be modified programmatically.")
+                val oldVal = s.get()?.toString()
+                setter(value)?.let { return error("$key: $it") }
+                val newVal = s.get()?.toString()
+                SettingsAuditLog.record(context, key, oldVal, newVal, "security_approved:$scope")
+                ai.antigem.data.pro.SettingsApprovalStore.recordGrant(context, key, newVal ?: value, scope, reason)
+                return text("Approved ($scope): $key set to $newVal.")
+            }
+        }
+    }
+
+    private suspend fun applyProfile(context: Context, args: JSONObject): JSONObject {
+        val name = args.optString("profile").trim()
+        val profile = ai.antigem.data.pro.SettingsProfiles.find(name)
+            ?: return error("Unknown profile '$name'. Available: ${ai.antigem.data.pro.SettingsProfiles.builtIn.joinToString { it.id }}")
+        val batchArgs = JSONObject().put("changes", ai.antigem.data.pro.SettingsProfiles.toChangesJson(profile))
+        return setSettingsBatch(context, batchArgs)
+    }
+
+    /** Public UI wrapper to apply a built-in SettingsProfile through the audit-logged batch engine. */
+    suspend fun applyProfileFromUi(context: Context, profileId: String): Result<String> = runCatching {
+        val profile: ai.antigem.data.pro.SettingsProfiles.Profile =
+            ai.antigem.data.pro.SettingsProfiles.find(profileId) ?: throw IllegalArgumentException("Unknown profile")
+        val res = setSettingsBatch(context, JSONObject().put("changes", ai.antigem.data.pro.SettingsProfiles.toChangesJson(profile)))
+        val text = res.optJSONArray("content")?.optJSONObject(0)?.optString("text").orEmpty()
+        val count = runCatching { JSONObject(text).optInt("updated_count") }.getOrDefault(0)
+        "Applied '${profile.name}' ($count setting(s))"
+    }
+
+    private suspend fun gitCheckpointSave(args: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        val projectPath = IdeDaemonManager.activeProject.value?.path
+            ?: return@withContext error("No active project open in IDE.")
+        val dir = java.io.File(projectPath)
+        if (!dir.isDirectory || !java.io.File(dir, ".git").exists()) {
+            return@withContext error("Active project is not a git repository: $projectPath")
+        }
+        val label = args.optString("label").trim().ifBlank { "checkpoint_${System.currentTimeMillis()}" }
+            .replace(Regex("""[^A-Za-z0-9_\- .]"""), "")
+        val out = runProjectShell(dir, "git stash push -u -m \"antipro: $label\" && git stash apply --index stash@{0}", 30)
+        ai.antigem.data.ipc.ProEventBus.publish("git.checkpoint", label, "git")
+        text(out.ifBlank { "Saved checkpoint: $label" })
+    }
+
+    private suspend fun gitCheckpointRollback(args: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        val projectPath = IdeDaemonManager.activeProject.value?.path
+            ?: return@withContext error("No active project open in IDE.")
+        val dir = java.io.File(projectPath)
+        if (!dir.isDirectory || !java.io.File(dir, ".git").exists()) {
+            return@withContext error("Active project is not a git repository: $projectPath")
+        }
+        val apply = args.optBoolean("apply", false)
+        val cmd = if (apply) "git stash pop" else "git stash list -n 10"
+        val out = runProjectShell(dir, cmd, 30)
+        text(out.ifBlank { if (apply) "Restored latest checkpoint." else "No git checkpoints found." })
+    }
+
+    private suspend fun buildTestDigest(args: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        val cmd = args.optString("command").trim()
+        if (cmd.isEmpty()) return@withContext error("command is required")
+        val projectPath = IdeDaemonManager.activeProject.value?.path ?: "/tmp"
+        val dir = java.io.File(projectPath)
+        val timeoutSec = args.optInt("timeout_seconds", 120).coerceIn(5, 300)
+        val proc = ProcessBuilder("sh", "-c", cmd)
+            .directory(if (dir.isDirectory) dir else null)
+            .redirectErrorStream(true)
+            .start()
+        val finished = proc.waitFor(timeoutSec.toLong(), java.util.concurrent.TimeUnit.SECONDS)
+        if (!finished) {
+            proc.destroyForcibly()
+            return@withContext error("Command timed out after ${timeoutSec}s.")
+        }
+        val raw = proc.inputStream.bufferedReader().readText()
+        val digest = ai.antigem.data.ipc.BuildDigest.digest(raw)
+        val exitCode = proc.exitValue()
+        ai.antigem.data.ipc.ProEventBus.publish(
+            topic = if (exitCode == 0) "build.done" else "build.failed",
+            payload = "$cmd (exit=$exitCode)",
+            source = "digest"
+        )
+        val out = text("exit=$exitCode\n$digest")
+        if (exitCode != 0) out.put("isError", true) else out
+    }
+
+    private fun diagnoseHealth(): JSONObject = json(JSONObject().apply {
+        put("rust_core_loaded", ai.antigem.data.pro.AntiproRustCore.loaded)
+        put("rust_core_version", ai.antigem.data.pro.AntiproRustCore.version())
+        put("unix_ipc_running", ai.antigem.data.ipc.UnixIpcServer.isRunning())
+        put("ipc_socket", ai.antigem.data.ipc.UnixIpcServer.socketPath)
+        put("ipc_events_total", ai.antigem.data.ipc.ProEventBus.totalPublished())
+        put("active_file_leases", ai.antigem.data.ipc.FileLeaseManager.list().size)
+        put("accessibility_running", ai.antigem.data.automation.AndroidAutomation.isServiceRunning())
+        put("shared_sessions_count", ai.antigem.data.pro.SharedSessionStore.listRecent(100).size)
+        put("shared_memory_count", ai.antigem.data.pro.SharedMemoryStore.items.value.size)
+        put("rules_chars", ai.antigem.data.pro.SharedMemoryStore.getRules().length)
+        put("saved_macros_count", ai.antigem.data.automation.UiMacroStore.list().size)
+        put("token_savings", ai.antigem.data.automation.TokenSavingsTracker.summaryText())
+        put("quota_auto_switch", ai.antigem.data.pro.QuotaWatcher.autoSwitch.value)
+        put("fallback_order", JSONArray(ai.antigem.data.pro.QuotaWatcher.fallbackOrder.value.map { it.name.lowercase() }))
+    })
+
+    private suspend fun swarmSpawnParallel(args: JSONObject, caller: String): JSONObject {
+        val tasksArr = args.optJSONArray("tasks") ?: return error("tasks array is required")
+        if (tasksArr.length() == 0) return error("tasks array is empty")
+        val useWorktrees = args.optBoolean("use_worktrees", false)
+        val baseProject = IdeDaemonManager.activeProject.value?.path
+        val spawned = JSONArray()
+        for (i in 0 until tasksArr.length().coerceAtMost(8)) {
+            val spec = tasksArr.optJSONObject(i) ?: continue
+            val agentName = spec.optString("agent").trim().lowercase()
+            val kind = when (agentName) {
+                "claude", "claude_code" -> AgentKind.CLAUDE
+                "agy", "antigravity" -> AgentKind.AGY
+                "opencode", "open_code" -> AgentKind.OPENCODE
+                "codex", "openai" -> AgentKind.CODEX
+                "dsh", "deepseek" -> AgentKind.DSH
+                else -> ai.antigem.data.pro.QuotaWatcher.fallbackOrder.value.firstOrNull {
+                    ai.antigem.data.pro.QuotaWatcher.isAvailable(it)
+                } ?: AgentKind.OPENCODE
+            }
+            val goal = spec.optString("goal").trim()
+            if (goal.isEmpty()) continue
+            val title = spec.optString("title").trim().ifBlank { "Swarm ${i + 1} (${kind.name.lowercase()})" }
+            var projectPath = baseProject
+            val wtName = spec.optString("worktree").trim().ifBlank { "swarm_${i + 1}_${System.currentTimeMillis() % 10000}" }
+            if (useWorktrees && !baseProject.isNullOrBlank()) {
+                val (code, _) = withContext(Dispatchers.IO) {
+                    ai.antigem.data.pro.WorktreeManager.create(java.io.File(baseProject), wtName)
+                }
+                if (code == 0) {
+                    projectPath = java.io.File(baseProject, ".worktrees/${ai.antigem.data.pro.WorktreeManager.sanitizeName(wtName)}").absolutePath
+                }
+            }
+            val t = JarvisTasks.start(
+                agent = kind,
+                goal = goal,
+                title = title.take(55),
+                modelId = null,
+                projectPath = projectPath,
+                owner = caller
+            )
+            spawned.put(JSONObject().put("id", t.id).put("agent", kind.name.lowercase()).put("title", t.title).put("project", projectPath ?: JSONObject.NULL))
+        }
+        ai.antigem.data.ipc.ProEventBus.publish("swarm.spawned", "${spawned.length()} task(s)", caller)
+        return json(JSONObject().put("count", spawned.length()).put("tasks", spawned))
+    }
+
+    private suspend fun swarmCollectResults(args: JSONObject): JSONObject {
+        val idsArr = args.optJSONArray("task_ids") ?: return error("task_ids array is required")
+        val ids = (0 until idsArr.length()).mapNotNull { idsArr.optString(it).takeIf { s -> s.isNotBlank() } }.toSet()
+        if (ids.isEmpty()) return error("task_ids is empty")
+        val timeoutMs = args.optLong("timeout_ms", 60_000L).coerceIn(1_000L, 300_000L)
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val pending = ids.filter { id ->
+                val st = JarvisTasks.find(id)?.state
+                st != null && st != JarvisTasks.State.DONE && st != JarvisTasks.State.FAILED
+            }
+            if (pending.isEmpty()) break
+            val left = (deadline - System.currentTimeMillis()).coerceAtLeast(250L)
+            ai.antigem.data.ipc.ProEventBus.awaitEvent(topicPrefix = "task.", timeoutMs = left)
+        }
+        val results = JSONArray()
+        for (id in ids) {
+            val t = JarvisTasks.find(id)
+            results.put(
+                JSONObject()
+                    .put("id", id)
+                    .put("agent", t?.agent?.name?.lowercase() ?: JSONObject.NULL)
+                    .put("state", t?.state?.name ?: "UNKNOWN")
+                    .put("note", t?.note ?: "")
+                    .put("result_preview", (t?.result ?: "").take(1_200))
+            )
+        }
+        return json(JSONObject().put("count", results.length()).put("results", results))
+    }
+
+    private fun runProjectShell(dir: java.io.File, cmd: String, timeoutSec: Int): String = runCatching {
+        val proc = ProcessBuilder("sh", "-c", cmd)
+            .directory(dir)
+            .redirectErrorStream(true)
+            .start()
+        val ok = proc.waitFor(timeoutSec.toLong(), java.util.concurrent.TimeUnit.SECONDS)
+        if (!ok) { proc.destroyForcibly(); return@runCatching "(timed out after ${timeoutSec}s)" }
+        proc.inputStream.bufferedReader().readText().trim().take(4_000)
+    }.getOrDefault("")
+
+    /** Sync all installed skills across ~/.agents/skills and all 5 coding agent skill folders. */
+    private suspend fun syncSharedSkills(context: Context, args: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        val overwriteOlder = args.optBoolean("overwrite_older", true)
+        val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context)
+        val shared = java.io.File(home, ".agents/skills")
+        val agentDirs = mapOf(
+            "claude" to java.io.File(System.getenv("CLAUDE_CONFIG_DIR")?.takeIf { it.isNotBlank() } ?: java.io.File(home, ".claude").path, "skills"),
+            "codex" to java.io.File(System.getenv("CODEX_HOME")?.takeIf { it.isNotBlank() } ?: java.io.File(home, ".codex").path, "skills"),
+            "agy" to java.io.File(home, ".gemini/antigravity/skills"),
+            "opencode" to java.io.File(System.getenv("XDG_CONFIG_HOME")?.takeIf { it.isNotBlank() }?.let { "$it/opencode" } ?: java.io.File(home, ".config/opencode").path, "skills"),
+            "dsh" to java.io.File(System.getenv("DSH_HOME")?.takeIf { it.isNotBlank() } ?: java.io.File(home, ".dsh").path, "skills")
+        )
+        val allRoots = listOf(shared) + agentDirs.values
+        allRoots.forEach { it.mkdirs() }
+
+        // Gather newest SKILL.md folder per skill id across all roots
+        val newest = linkedMapOf<String, java.io.File>()
+        allRoots.forEach { root ->
+            root.listFiles()?.filter { it.isDirectory && java.io.File(it, "SKILL.md").isFile }?.forEach { dir ->
+                val cur = newest[dir.name]
+                val skillMtime = java.io.File(dir, "SKILL.md").lastModified()
+                if (cur == null || skillMtime > java.io.File(cur, "SKILL.md").lastModified()) {
+                    newest[dir.name] = dir
+                }
+            }
+        }
+
+        val syncedCounts = JSONObject()
+        val copyDir: (java.io.File, java.io.File) -> Unit = { src, dst ->
+            src.copyRecursively(dst, overwrite = true)
+        }
+        val targets = mapOf("shared" to shared) + agentDirs
+        targets.forEach { (name, targetRoot) ->
+            var copied = 0
+            newest.forEach { (skillName, srcDir) ->
+                if (srcDir.canonicalPath == java.io.File(targetRoot, skillName).canonicalPath) return@forEach
+                val dstDir = java.io.File(targetRoot, skillName)
+                val dstSkill = java.io.File(dstDir, "SKILL.md")
+                val srcSkill = java.io.File(srcDir, "SKILL.md")
+                if (!dstSkill.exists() || (overwriteOlder && srcSkill.lastModified() > dstSkill.lastModified())) {
+                    runCatching { copyDir(srcDir, dstDir); copied++ }
+                }
+            }
+            syncedCounts.put(name, copied)
+        }
+        json(JSONObject().apply {
+            put("total_unique_skills", newest.size)
+            put("skills", JSONArray(newest.keys.toList()))
+            put("synced_per_target", syncedCounts)
+            put("shared_dir", shared.absolutePath)
+        })
+    }
+
+    /** Public UI wrapper to hand off a chat/task to another agent using the exact same MCP logic. */
+    suspend fun handoffFromUi(sourceId: String, targetAgent: AgentKind, reason: String = "user_ui_switch"): Result<String> = runCatching {
+        val args = JSONObject()
+            .put("id", sourceId)
+            .put("to_agent", targetAgent.name.lowercase())
+            .put("reason", reason)
+            .put("stop_source", true)
+            .put("open", true)
+        val res = handoffToAgent(args, JarvisManagers.VOICE)
+        if (res.optBoolean("isError", false)) {
+            error(res.optJSONArray("content")?.optJSONObject(0)?.optString("text") ?: "Handoff failed")
+        }
+        "Switched to ${targetAgent.name.lowercase()}"
+    }
+
+    /** Public UI wrapper to sync all installed skills across all 5 coding agents. */
+    suspend fun syncSharedSkillsFromUi(context: Context): Result<String> = runCatching {
+        val res = syncSharedSkills(context, JSONObject().put("overwrite_older", true))
+        val text = res.optJSONArray("content")?.optJSONObject(0)?.optString("text").orEmpty()
+        val obj = runCatching { JSONObject(text) }.getOrNull()
+        val total = obj?.optInt("total_unique_skills") ?: 0
+        "Synced $total skill(s) across all 5 agents"
     }
 
     private fun listPermissions(caller: String): JSONObject {

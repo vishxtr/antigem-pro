@@ -609,7 +609,7 @@ fun MarkdownContent(
     val t0 = System.nanoTime()
     val blocks = remember(content, toolCalls) {
         val bStart = System.nanoTime()
-        val parsed = parseMarkdownBlocks(content, toolCalls)
+        val parsed = if (toolCalls.isEmpty()) MarkdownBlockCache.getOrParse(content) else parseMarkdownBlocks(content, toolCalls)
         val bDt = (System.nanoTime() - bStart) / 1_000_000.0
         Log.d("PERF_TRACE", "  🔨 [Markdown Parse] len=${content.length}, blocks=${parsed.size}, took=${"%.2f".format(bDt)}ms")
         parsed
@@ -2238,6 +2238,27 @@ data class FormattedInlineResult(
     val annotatedString: AnnotatedString,
     val inlineContent: Map<String, InlineTextContent>
 )
+
+object MarkdownBlockCache {
+    private const val MAX_BYTES = 2 * 1024 * 1024
+
+    private val cache = object : android.util.LruCache<String, List<MarkdownBlock>>(MAX_BYTES) {
+        override fun sizeOf(key: String, value: List<MarkdownBlock>): Int =
+            (key.length.toLong() * 2 + value.size.toLong() * 64 + 64)
+                .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    }
+
+    fun getOrParse(rawText: String): List<MarkdownBlock> {
+        cache.get(rawText)?.let { return it }
+        val parsed = parseMarkdownBlocks(rawText, emptyList())
+        if (rawText.length <= 200_000) cache.put(rawText, parsed)
+        return parsed
+    }
+
+    fun trim(fraction: Float) {
+        cache.trimToSize((MAX_BYTES * fraction).toInt())
+    }
+}
 
 object MarkdownTextCache {
     /** Room for formatted text, in estimated bytes: thousands of normal paragraphs, few giant ones. */

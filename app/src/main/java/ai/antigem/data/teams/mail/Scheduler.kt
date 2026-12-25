@@ -126,6 +126,9 @@ object Scheduler {
     @Synchronized
     private fun tick() {
         val all = c.db.pendingLetters()
+        if (!released && c.company.value.autoResumeHeld && all.any { isHeld(it) }) {
+            continueHeld()
+        }
         publishHeld(all)
         val pending = all.filter { !isHeld(it) }
         if (pending.isEmpty()) return

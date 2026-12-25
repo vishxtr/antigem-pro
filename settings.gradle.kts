@@ -7,8 +7,9 @@ pluginManagement {
                 includeGroupByRegex("com\\.google.*")
             }
         }
-        mavenCentral()
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
         gradlePluginPortal()
+        mavenCentral()
     }
 }
 dependencyResolutionManagement {
@@ -21,6 +22,7 @@ dependencyResolutionManagement {
                 includeGroupByRegex("com\\.google.*")
             }
         }
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
         mavenCentral()
         maven("https://jitpack.io")
     }

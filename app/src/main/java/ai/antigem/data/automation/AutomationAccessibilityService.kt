@@ -49,15 +49,31 @@ class AutomationAccessibilityService : AccessibilityService() {
         event ?: return
         val now = System.currentTimeMillis()
         val display = if (Build.VERSION.SDK_INT >= 33) event.displayId else Display.DEFAULT_DISPLAY
+        val pkg = event.packageName?.toString().orEmpty()
+        val cls = event.className?.toString().orEmpty()
+        val typeLabel = when (event.eventType) {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> "window"
+            AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED -> "notif"
+            AccessibilityEvent.TYPE_VIEW_CLICKED -> "click"
+            AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> "text"
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> "content"
+            else -> null
+        }
+        if (typeLabel != null && (typeLabel != "content" || now - lastEventAt(display) > 250L)) {
+            val snippet = event.text?.joinToString(" ")?.take(120).orEmpty()
+                .ifBlank { event.contentDescription?.toString()?.take(120).orEmpty() }
+            ScreenWatcherState.record(display, typeLabel, pkg, snippet, if (typeLabel == "window") cls else "")
+            if (MacroRecorder.recording.value) MacroRecorder.onEvent(typeLabel, pkg, snippet)
+        }
         if (display != Display.DEFAULT_DISPLAY && display >= 0) {
             lastEventAtOn[display] = now
-            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) event.packageName?.toString()?.let { foregroundOn[display] = it }
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && pkg.isNotEmpty()) foregroundOn[display] = pkg
             return
         }
         lastEventAt = now
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            event.packageName?.toString()?.let { foregroundPackage = it }
-            event.className?.toString()?.let { foregroundClass = it }
+            if (pkg.isNotEmpty()) foregroundPackage = pkg
+            if (cls.isNotEmpty()) foregroundClass = cls
         }
     }
 

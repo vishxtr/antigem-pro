@@ -642,6 +642,19 @@ object JarvisTasks {
             })
             // the manager gets the sub-agent's whole report (cut only when very long)
             if (next == State.DONE || next == State.FAILED) {
+                ai.antigem.data.ipc.ProEventBus.publish(
+                    topic = if (next == State.DONE) "task.done" else "task.failed",
+                    payload = "${t.id} (${t.agent.name.lowercase()}) ${t.title}",
+                    source = t.agent.name.lowercase()
+                )
+                if (next == State.FAILED && error != null && ai.antigem.data.pro.QuotaWatcher.isQuotaError(error)) {
+                    ai.antigem.data.pro.QuotaWatcher.markExhausted(t.agent)
+                    ai.antigem.data.ipc.ProEventBus.publish(
+                        topic = "quota.hit",
+                        payload = "${t.agent.name.lowercase()}|${t.id}|${error.take(120)}",
+                        source = t.agent.name.lowercase()
+                    )
+                }
                 val full = fullReply(t)
                 t = t.copy(result = cutEnd(full, RESULT_MAX), resultChars = full.length)
             }

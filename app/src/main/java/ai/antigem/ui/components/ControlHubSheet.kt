@@ -1,0 +1,750 @@
+package ai.antigem.ui.components
+
+import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import ai.antigem.data.automation.TokenSavingsTracker
+import ai.antigem.data.jarvis.JarvisMcp
+import ai.antigem.data.jarvis.SettingsAuditLog
+import ai.antigem.data.pro.QuotaWatcher
+import ai.antigem.data.pro.SettingsApprovalStore
+import ai.antigem.data.pro.SettingsProfiles
+import ai.antigem.data.pro.SharedMemoryStore
+import ai.antigem.data.pro.SharedSessionStore
+import ai.antigem.data.teams.JarvisTeams
+import ai.antigem.data.teams.TeamCore
+import ai.antigem.domain.model.AgentKind
+import kotlinx.coroutines.launch
+
+/**
+ * Unified AntiGem Pro Control Hub (3 tabs):
+ * - Agents & Quota: fallback priority order, Ask vs Auto-switch, live session timeline, one-tap handoff, Teams controls.
+ * - Memory & Rules: unified skills 5/5 sync, editable ~/.agents/RULES.md, pinned/searchable shared memory.
+ * - Profiles & Safety: live Token-Savings meter, one-tap Profiles, Security Approval grants, and Audit Log with Undo.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ControlHubSheet(
+    activeChatId: String?,
+    activeAgent: AgentKind?,
+    initialTab: Int = 0,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
+
+    val fallbackOrder by QuotaWatcher.fallbackOrder.collectAsState()
+    val autoSwitch by QuotaWatcher.autoSwitch.collectAsState()
+    val memoryItems by SharedMemoryStore.items.collectAsState()
+    val rulesText by SharedMemoryStore.rules.collectAsState()
+    val grants by SettingsApprovalStore.grants.collectAsState()
+    val tokenSnap by TokenSavingsTracker.snapshot.collectAsState()
+    val teamsPaused = TeamCore.company.value.paused
+    val sharedSession = remember(activeChatId) {
+        activeChatId?.let { SharedSessionStore.findByChat(it) }
+    }
+
+    var editableRules by remember(rulesText) { mutableStateOf(rulesText) }
+    var newMemKey by remember { mutableStateOf("") }
+    var newMemContent by remember { mutableStateOf("") }
+    var auditRefresh by remember { mutableIntStateOf(0) }
+    val auditEntries = remember(auditRefresh, selectedTab) { SettingsAuditLog.list(context, 12) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 380.dp, max = 640.dp)
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 18.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text("AntiGem Pro Hub", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = sharedSession?.let { "Shared session: ${it.runs.size} linked run(s)" }
+                            ?: "Unified agents, memory, rules & token savings",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                TextButton(onClick = onDismiss) { Text("Done") }
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            PrimaryTabRow(selectedTabIndex = selectedTab) {
+                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Agents") })
+                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Memory") })
+                Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Safety") })
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            when (selectedTab) {
+                0 -> LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (sharedSession != null && sharedSession.runs.size > 1) {
+                        item {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Column(Modifier.padding(12.dp)) {
+                                    Text("Session Timeline", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        sharedSession.runs.joinToString(" → ") { it.agent.displayName() },
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        Card(shape = RoundedCornerShape(12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Auto-switch on quota limit", fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                                    Text(
+                                        if (autoSwitch) "Hands off automatically to next healthy agent"
+                                        else "Asks first via inline confirmation",
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = autoSwitch,
+                                    onCheckedChange = { QuotaWatcher.setAutoSwitch(context, it) }
+                                )
+                            }
+                        }
+                    }
+
+                    item {
+                        Text(
+                            "Fallback Priority Order (tap ↑/↓ or Switch)",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    items(fallbackOrder, key = { it.name }) { kind ->
+                        val idx = fallbackOrder.indexOf(kind)
+                        val cooldown = QuotaWatcher.remainingCooldownSeconds(kind)
+                        val isCurrent = kind == activeAgent
+                        Card(shape = RoundedCornerShape(12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("${idx + 1}.", fontWeight = FontWeight.Bold, modifier = Modifier.width(22.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        kind.displayName() + if (isCurrent) " (active)" else "",
+                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = 14.sp
+                                    )
+                                    Text(
+                                        if (cooldown == 0L) "Ready" else "Cooldown ${cooldown}s",
+                                        fontSize = 11.sp,
+                                        color = if (cooldown == 0L) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                                    )
+                                }
+                                IconButton(
+                                    enabled = idx > 0,
+                                    onClick = {
+                                        val m = fallbackOrder.toMutableList()
+                                        m.add(idx - 1, m.removeAt(idx))
+                                        QuotaWatcher.setFallbackOrder(context, m)
+                                    }
+                                ) { Icon(Icons.Outlined.ArrowUpward, contentDescription = "Move up", modifier = Modifier.size(18.dp)) }
+                                IconButton(
+                                    enabled = idx < fallbackOrder.lastIndex,
+                                    onClick = {
+                                        val m = fallbackOrder.toMutableList()
+                                        m.add(idx + 1, m.removeAt(idx))
+                                        QuotaWatcher.setFallbackOrder(context, m)
+                                    }
+                                ) { Icon(Icons.Outlined.ArrowDownward, contentDescription = "Move down", modifier = Modifier.size(18.dp)) }
+                                if (!activeChatId.isNullOrBlank() && !isCurrent) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            scope.launch {
+                                                val msg = JarvisMcp.handoffFromUi(activeChatId, kind, "hub_switch")
+                                                    .getOrElse { it.message ?: "Handoff failed" }
+                                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                                onDismiss()
+                                            }
+                                        }
+                                    ) {
+                                        Icon(Icons.Outlined.SwapHoriz, null, Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Use", fontSize = 12.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton(
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    val msg = JarvisTeams.applyBlueprint(context).getOrElse { it.message ?: "Failed" }
+                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                }
+                            ) {
+                                Icon(Icons.Outlined.Groups, null, Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Omega Squad", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
+                            }
+                            FilledTonalButton(
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    val msg = JarvisTeams.setPaused(!teamsPaused).getOrElse { it.message ?: "Failed" }
+                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                }
+                            ) {
+                                Text(if (teamsPaused) "Resume Teams" else "Pause Teams", maxLines = 1, fontSize = 12.sp)
+                            }
+                        }
+                    }
+
+                    item {
+                        val ipcUp = ai.antigem.data.ipc.UnixIpcServer.isRunning()
+                        val evTotal = ai.antigem.data.ipc.ProEventBus.totalPublished()
+                        val leases = ai.antigem.data.ipc.FileLeaseManager.list()
+                        Card(shape = RoundedCornerShape(12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        "IPC Bus (${if (ipcUp) "AF_UNIX ready" else "in-process"})",
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp
+                                    )
+                                    Text(
+                                        "Events: $evTotal · Active file leases: ${leases.size}",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (leases.isNotEmpty()) {
+                                    TextButton(onClick = {
+                                        val n = ai.antigem.data.ipc.FileLeaseManager.releaseAll()
+                                        Toast.makeText(context, "Released $n lock(s)", Toast.LENGTH_SHORT).show()
+                                    }) {
+                                        Text("Unlock All", fontSize = 11.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        val home = remember { ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context) }
+                        val voice = remember { ai.antigem.data.jarvis.VoiceEngineRouter.status(home) }
+                        val providerCount by ai.antigem.data.pro.ProviderVault.providers.collectAsState()
+                        val rustLabel = remember { ai.antigem.data.pro.AntiproRustCore.version() }
+                        var showAddProvider by remember { mutableStateOf(false) }
+                        var pId by remember { mutableStateOf("") }
+                        var pUrl by remember { mutableStateOf("") }
+                        var pModel by remember { mutableStateOf("") }
+                        var pKey by remember { mutableStateOf("") }
+                        Card(shape = RoundedCornerShape(12.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(voice.activeTier.label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                        Text(
+                                            "Lexicon: ${voice.lexiconRuleCount} · Providers: ${providerCount.size} · $rustLabel",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Row {
+                                        TextButton(onClick = { showAddProvider = !showAddProvider }) {
+                                            Text(if (showAddProvider) "Hide" else "+ Provider", fontSize = 11.sp)
+                                        }
+                                        if (providerCount.isNotEmpty()) {
+                                            TextButton(onClick = {
+                                                val msg = ai.antigem.data.pro.ProviderVault.exportAllAgents(home, context)
+                                                    .getOrElse { it.message ?: "Sync failed" }
+                                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                            }) {
+                                                Text("Sync", fontSize = 11.sp)
+                                            }
+                                        }
+                                    }
+                                }
+                                if (showAddProvider) {
+                                    Spacer(Modifier.height(6.dp))
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        OutlinedTextField(
+                                            value = pId, onValueChange = { pId = it },
+                                            placeholder = { Text("id (openrouter)", fontSize = 11.sp) },
+                                            singleLine = true, modifier = Modifier.weight(0.45f)
+                                        )
+                                        OutlinedTextField(
+                                            value = pModel, onValueChange = { pModel = it },
+                                            placeholder = { Text("model id", fontSize = 11.sp) },
+                                            singleLine = true, modifier = Modifier.weight(0.55f)
+                                        )
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                    OutlinedTextField(
+                                        value = pUrl, onValueChange = { pUrl = it },
+                                        placeholder = { Text("Base URL (https://...)", fontSize = 11.sp) },
+                                        singleLine = true, modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    OutlinedTextField(
+                                        value = pKey, onValueChange = { pKey = it },
+                                        placeholder = { Text("API Key (app-private only, never synced to GitHub)", fontSize = 11.sp) },
+                                        singleLine = true, modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                        Button(
+                                            enabled = pId.isNotBlank() && pUrl.isNotBlank() && pModel.isNotBlank(),
+                                            onClick = {
+                                                ai.antigem.data.pro.ProviderVault.save(context, pId, pId, pUrl, pModel, pKey)
+                                                val msg = ai.antigem.data.pro.ProviderVault.exportAllAgents(home, context)
+                                                    .getOrElse { it.message ?: "Saved" }
+                                                pId = ""; pUrl = ""; pModel = ""; pKey = ""; showAddProvider = false
+                                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                            }
+                                        ) { Text("Save & Sync CLIs", fontSize = 11.sp) }
+                                    }
+                                }
+                                if (providerCount.isNotEmpty()) {
+                                    Spacer(Modifier.height(4.dp))
+                                    providerCount.forEach { p ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(
+                                                    "${p.id} · ${p.model}" + if (p.hasApiKey) " • key" else "",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    p.baseUrl,
+                                                    fontSize = 10.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    ai.antigem.data.pro.ProviderVault.delete(context, p.id)
+                                                    Toast.makeText(context, "Removed ${p.id}", Toast.LENGTH_SHORT).show()
+                                                }
+                                            ) {
+                                                Icon(Icons.Outlined.Delete, contentDescription = "Delete provider", modifier = Modifier.size(16.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                1 -> LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    item {
+                        FilledTonalButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                scope.launch {
+                                    val msg = JarvisMcp.syncSharedSkillsFromUi(context).getOrElse { it.message ?: "Failed" }
+                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        ) {
+                            Icon(Icons.Outlined.Sync, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Sync Skills Across All 5 Agents")
+                        }
+                    }
+
+                    item {
+                        Text("Shared Rulebook (~/.agents/RULES.md)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(4.dp))
+                        OutlinedTextField(
+                            value = editableRules,
+                            onValueChange = { editableRules = it },
+                            placeholder = { Text("Rules injected into every agent handoff…") },
+                            minLines = 3,
+                            maxLines = 5,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(onClick = {
+                                SharedMemoryStore.setRules(editableRules)
+                                Toast.makeText(context, "Saved shared RULES.md", Toast.LENGTH_SHORT).show()
+                            }) { Text("Save Rules") }
+                        }
+                    }
+
+                    item {
+                        HorizontalDivider()
+                        Spacer(Modifier.height(6.dp))
+                        Text("Add Shared Memory Fact (${memoryItems.size} stored)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(4.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = newMemKey,
+                                onValueChange = { newMemKey = it },
+                                placeholder = { Text("Key") },
+                                singleLine = true,
+                                modifier = Modifier.weight(0.38f)
+                            )
+                            OutlinedTextField(
+                                value = newMemContent,
+                                onValueChange = { newMemContent = it },
+                                placeholder = { Text("Fact or decision…") },
+                                singleLine = true,
+                                modifier = Modifier.weight(0.62f)
+                            )
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            Button(
+                                enabled = newMemKey.isNotBlank() && newMemContent.isNotBlank(),
+                                onClick = {
+                                    SharedMemoryStore.put(newMemKey, newMemContent, pinned = true, sourceAgent = "user")
+                                    newMemKey = ""
+                                    newMemContent = ""
+                                    Toast.makeText(context, "Saved to shared memory", Toast.LENGTH_SHORT).show()
+                                }
+                            ) {
+                                Icon(Icons.Outlined.Add, null, Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Add")
+                            }
+                        }
+                    }
+
+                    items(memoryItems, key = { it.id }) { m ->
+                        Card(shape = RoundedCornerShape(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        (if (m.pinned) "[PIN] " else "") + m.key,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp
+                                    )
+                                    Text(m.content, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                                IconButton(onClick = { SharedMemoryStore.togglePin(m.id) }) {
+                                    Icon(Icons.Outlined.PushPin, "Pin", modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(onClick = { SharedMemoryStore.delete(m.id) }) {
+                                    Icon(Icons.Outlined.Delete, "Delete", modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        var heard by remember { mutableStateOf("") }
+                        var fixTo by remember { mutableStateOf("") }
+                        HorizontalDivider()
+                        Spacer(Modifier.height(6.dp))
+                        Text("Add Voice Auto-Correction", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(4.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = heard, onValueChange = { heard = it },
+                                placeholder = { Text("Misheard") }, singleLine = true,
+                                modifier = Modifier.weight(0.5f)
+                            )
+                            OutlinedTextField(
+                                value = fixTo, onValueChange = { fixTo = it },
+                                placeholder = { Text("Exact word") }, singleLine = true,
+                                modifier = Modifier.weight(0.5f)
+                            )
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(
+                                enabled = heard.isNotBlank() && fixTo.isNotBlank(),
+                                onClick = {
+                                    ai.antigem.data.jarvis.VoiceLexiconFixer.addRule(heard, fixTo)
+                                    heard = ""; fixTo = ""
+                                    Toast.makeText(context, "Saved voice correction", Toast.LENGTH_SHORT).show()
+                                }
+                            ) { Text("Save Correction") }
+                        }
+                    }
+                }
+
+                else -> LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    item {
+                        var benchText by remember { mutableStateOf<String?>(null) }
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Outlined.Speed, null, Modifier.size(22.dp))
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Token Savings Meter", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        Text(
+                                            "~${tokenSnap.estimatedSavedTokens} saved · ${tokenSnap.avoidancePercent}% no-screenshot (diffs=${tokenSnap.diffReads}, compact=${tokenSnap.compactReads}, macros=${tokenSnap.macroRuns})",
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                    TextButton(onClick = {
+                                        scope.launch(kotlinx.coroutines.Dispatchers.Default) {
+                                            val summary = ai.antigem.data.pro.AntiproBenchmark.run(100).formatSummary()
+                                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                                benchText = summary
+                                            }
+                                        }
+                                    }) { Text("Speed Test", fontSize = 11.sp) }
+                                }
+                                benchText?.let {
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        Text("One-Tap Profiles", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(4.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SettingsProfiles.builtIn.forEach { profile ->
+                                FilledTonalButton(
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        scope.launch {
+                                            val msg = JarvisMcp.applyProfileFromUi(context, profile.id)
+                                                .getOrElse { it.message ?: "Failed" }
+                                            auditRefresh++
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                ) {
+                                    Text(profile.name.substringBefore(" "), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        Text("GitHub Self-Backup & Restore (~/antipro-state)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(4.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton(
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    scope.launch {
+                                        val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context)
+                                        val res = ai.antigem.data.pro.GitHubConfigSync.exportBundle(home)
+                                        val gitOut = ai.antigem.data.pro.GitHubConfigSync.gitSync(home, push = true)
+                                        Toast.makeText(context, "${res.message}\n$gitOut".take(160), Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            ) {
+                                Text("Backup Now", maxLines = 1, fontSize = 12.sp)
+                            }
+                            FilledTonalButton(
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    scope.launch {
+                                        val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context)
+                                        ai.antigem.data.pro.GitHubConfigSync.gitSync(home, push = false)
+                                        val res = ai.antigem.data.pro.GitHubConfigSync.restoreBundle(context, home)
+                                        Toast.makeText(context, res.message, Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            ) {
+                                Text("Restore Setup", maxLines = 1, fontSize = 12.sp)
+                            }
+                        }
+                    }
+
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Outlined.Security, null, Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Security Grants (${grants.size})", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            if (grants.isNotEmpty()) {
+                                TextButton(onClick = { SettingsApprovalStore.revokeAll(context) }) {
+                                    Text("Revoke All", fontSize = 11.sp)
+                                }
+                            }
+                        }
+                        if (grants.isEmpty()) {
+                            Text("No active one-time approvals.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+
+                    items(grants, key = { it.key }) { g ->
+                        Card(shape = RoundedCornerShape(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("${g.key} = ${g.value} (${g.scope})", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                    if (g.reason.isNotBlank()) Text(g.reason, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                TextButton(onClick = { SettingsApprovalStore.revoke(context, g.key) }) { Text("Revoke", fontSize = 11.sp) }
+                            }
+                        }
+                    }
+
+                    item {
+                        HorizontalDivider()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Settings Audit Log (${auditEntries.size})", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            TextButton(onClick = {
+                                scope.launch {
+                                    val msg = JarvisMcp.rollbackLastSettingsFromUi(context)
+                                        .getOrElse { it.message ?: "Nothing to undo" }
+                                    auditRefresh++
+                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                }
+                            }) {
+                                Icon(Icons.Outlined.Restore, null, Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Undo Last", fontSize = 12.sp)
+                            }
+                        }
+                    }
+
+                    items(auditEntries) { e ->
+                        Text(
+                            "• ${e.key}: ${e.oldValue ?: "null"} → ${e.newValue ?: "null"} (${e.source})",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun AgentKind.displayName(): String = when (this) {
+    AgentKind.AGY -> "Antigravity"
+    AgentKind.OPENCODE -> "OpenCode"
+    AgentKind.CLAUDE -> "Claude Code"
+    AgentKind.CODEX -> "Codex"
+    AgentKind.DSH -> "DeepSeek"
+    AgentKind.LOCAL -> "Local"
+}

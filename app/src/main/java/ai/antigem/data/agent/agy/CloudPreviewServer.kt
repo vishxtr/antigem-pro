@@ -34,7 +34,12 @@ object CloudPreviewServer {
     private const val AUTH_PATH = "/__antigem_auth"
 
     private val servers = ConcurrentHashMap<String, Running>()
-    private val pool = Executors.newCachedThreadPool { r -> Thread(r, "cloud-preview").apply { isDaemon = true } }
+    private val pool = java.util.concurrent.ThreadPoolExecutor(
+        2, 32, 60L, java.util.concurrent.TimeUnit.SECONDS,
+        java.util.concurrent.LinkedBlockingQueue(64),
+        { r -> Thread(r, "cloud-preview").apply { isDaemon = true } },
+        java.util.concurrent.ThreadPoolExecutor.CallerRunsPolicy()
+    ).apply { allowCoreThreadTimeOut(true) }
 
     /**
      * The link that opens [path] of [vmPort] in the chat's VM (the server is started on first use, then kept while the

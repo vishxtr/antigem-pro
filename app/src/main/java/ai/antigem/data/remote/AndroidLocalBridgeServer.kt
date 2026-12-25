@@ -66,8 +66,13 @@ class AndroidLocalBridgeServer private constructor() {
     private var serverSocket: ServerSocket? = null
     private var isRunning = false
     private val serverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    // one thread per open request: Flow calls wait up to ~50 s each, so a fixed pool would make parallel calls queue
-    private val clientThreadPool = Executors.newCachedThreadPool()
+    // one thread per open request (Flow calls wait up to ~50 s each), bounded to prevent runaway thread spikes
+    private val clientThreadPool = java.util.concurrent.ThreadPoolExecutor(
+        4, 64, 60L, java.util.concurrent.TimeUnit.SECONDS,
+        java.util.concurrent.LinkedBlockingQueue(128),
+        { r -> Thread(r, "local-bridge").apply { isDaemon = true } },
+        java.util.concurrent.ThreadPoolExecutor.CallerRunsPolicy()
+    ).apply { allowCoreThreadTimeOut(true) }
     /** Times of the wrong-key requests in the last minute (see the key check in handleClient). */
     private val authFailures = ArrayDeque<Long>()
     private val AUTH_FAILURES_PER_MINUTE = 20
