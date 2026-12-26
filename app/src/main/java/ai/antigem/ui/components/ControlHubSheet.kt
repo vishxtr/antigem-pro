@@ -1,6 +1,8 @@
 package ai.antigem.ui.components
 
 import android.widget.Toast
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -159,10 +161,43 @@ fun ControlHubSheet(
 
             Spacer(Modifier.height(8.dp))
 
+            val hindiOn by ai.antigem.data.pro.ProHindiLabels.hindi.collectAsState()
+            val dockTabs = remember { ai.antigem.data.pro.ProHindiLabels.quickDockTabs() }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                dockTabs.forEach { d ->
+                    val label = if (hindiOn) d.hi else d.en
+                    val targetTab = when (d) {
+                        ai.antigem.data.pro.ProHindiLabels.DockTab.HOME -> 0
+                        ai.antigem.data.pro.ProHindiLabels.DockTab.CHAT -> 0
+                        ai.antigem.data.pro.ProHindiLabels.DockTab.LIVE -> 2
+                        ai.antigem.data.pro.ProHindiLabels.DockTab.WORK -> 1
+                        ai.antigem.data.pro.ProHindiLabels.DockTab.MORE -> 2
+                    }
+                    Surface(
+                        modifier = Modifier.weight(1f).clickable {
+                            focusManager.clearFocus()
+                            selectedTab = targetTab
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.padding(vertical = 6.dp)
+                        )
+                    }
+                }
+            }
             PrimaryTabRow(selectedTabIndex = selectedTab) {
-                Tab(selected = selectedTab == 0, onClick = { focusManager.clearFocus(); selectedTab = 0 }, text = { Text("Agents") })
-                Tab(selected = selectedTab == 1, onClick = { focusManager.clearFocus(); selectedTab = 1 }, text = { Text("Memory") })
-                Tab(selected = selectedTab == 2, onClick = { focusManager.clearFocus(); selectedTab = 2 }, text = { Text("Safety") })
+                Tab(selected = selectedTab == 0, onClick = { focusManager.clearFocus(); selectedTab = 0 }, text = { Text(if (hindiOn) "एजेंट" else "Agents") })
+                Tab(selected = selectedTab == 1, onClick = { focusManager.clearFocus(); selectedTab = 1 }, text = { Text(if (hindiOn) "मेमोरी" else "Memory") })
+                Tab(selected = selectedTab == 2, onClick = { focusManager.clearFocus(); selectedTab = 2 }, text = { Text(if (hindiOn) "सुरक्षा" else "Safety") })
             }
 
             Spacer(Modifier.height(12.dp))
@@ -911,8 +946,14 @@ fun ControlHubSheet(
                         val hindiMode by ai.antigem.data.pro.ProHindiLabels.hindi.collectAsState()
                         val crmLeads by ai.antigem.data.pro.PropertyCrmStore.leads.collectAsState()
                         val improveList by ai.antigem.data.pro.SelfImproveQueue.suggestions.collectAsState()
-                        val pendingImp = improveList.count { it.status == ai.antigem.data.pro.SelfImproveQueue.Status.PENDING }
+                        val pendingItems = improveList.filter { it.status == ai.antigem.data.pro.SelfImproveQueue.Status.PENDING }
+                        val pendingImp = pendingItems.size
                         val briefing by ai.antigem.data.pro.DailyBriefingManager.lastBriefing.collectAsState()
+                        var showCrmForm by remember { mutableStateOf(false) }
+                        var leadName by remember { mutableStateOf("") }
+                        var leadProp by remember { mutableStateOf("") }
+                        var leadLakhs by remember { mutableStateOf("") }
+
                         Card(shape = RoundedCornerShape(12.dp)) {
                             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Row(
@@ -921,7 +962,7 @@ fun ControlHubSheet(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        ai.antigem.data.pro.ProHindiLabels.t("Pro Suite (CRM · Briefing · Self-Improve)", "प्रो सूट (CRM · ब्रीफिंग · सुधार)"),
+                                        ai.antigem.data.pro.ProHindiLabels.proSuiteTitle(),
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.sp,
                                         modifier = Modifier.weight(1f)
@@ -943,20 +984,89 @@ fun ControlHubSheet(
                                             Toast.makeText(context, text.take(180), Toast.LENGTH_LONG).show()
                                         }
                                     ) {
-                                        Text(ai.antigem.data.pro.ProHindiLabels.t("Daily Briefing", "दैनिक ब्रीफिंग"), fontSize = 11.sp, maxLines = 1)
+                                        Text(ai.antigem.data.pro.ProHindiLabels.dailyBriefing(), fontSize = 11.sp, maxLines = 1)
                                     }
                                     FilledTonalButton(
                                         modifier = Modifier.weight(1f),
-                                        enabled = pendingImp > 0,
-                                        onClick = {
-                                            val first = improveList.firstOrNull { it.status == ai.antigem.data.pro.SelfImproveQueue.Status.PENDING }
-                                            if (first != null) {
-                                                ai.antigem.data.pro.SelfImproveQueue.approve(first.id)
-                                                Toast.makeText(context, "Approved: ${first.title}", Toast.LENGTH_SHORT).show()
-                                            }
-                                        }
+                                        onClick = { showCrmForm = !showCrmForm }
                                     ) {
-                                        Text(ai.antigem.data.pro.ProHindiLabels.t("Approve L0/L1", "मंजूरी दें"), fontSize = 11.sp, maxLines = 1)
+                                        Text(if (showCrmForm) "Hide CRM" else "+ CRM Lead", fontSize = 11.sp, maxLines = 1)
+                                    }
+                                }
+                                if (showCrmForm) {
+                                    OutlinedTextField(
+                                        value = leadName,
+                                        onValueChange = { leadName = it },
+                                        label = { Text("Lead name", fontSize = 11.sp) },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        OutlinedTextField(
+                                            value = leadProp,
+                                            onValueChange = { leadProp = it },
+                                            label = { Text("Property", fontSize = 11.sp) },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1.4f)
+                                        )
+                                        OutlinedTextField(
+                                            value = leadLakhs,
+                                            onValueChange = { leadLakhs = it },
+                                            label = { Text("₹ Lakhs", fontSize = 11.sp) },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    FilledTonalButton(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = {
+                                            val inr = ((leadLakhs.trim().toDoubleOrNull() ?: 0.0) * 100_000.0).toLong()
+                                            ai.antigem.data.pro.PropertyCrmStore.add(leadName, "", leadProp, inr)
+                                            leadName = ""; leadProp = ""; leadLakhs = ""; showCrmForm = false
+                                            Toast.makeText(context, "Lead saved offline", Toast.LENGTH_SHORT).show()
+                                        }
+                                    ) { Text("Save Lead", fontSize = 11.sp) }
+                                }
+                                crmLeads.take(3).forEach { l ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().clickable {
+                                            ai.antigem.data.pro.PropertyCrmStore.cycleStatus(l.id)
+                                        }.padding(vertical = 2.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            "${l.name} · ${l.property} (${ai.antigem.data.pro.PropertyCrmStore.formatInr(l.budgetInr)})",
+                                            fontSize = 10.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(l.status.name, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                        TextButton(onClick = { ai.antigem.data.pro.PropertyCrmStore.delete(l.id) }) {
+                                            Text("×", fontSize = 12.sp)
+                                        }
+                                    }
+                                }
+                                pendingItems.take(2).forEach { imp ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            "[${imp.level.name}] ${imp.title}",
+                                            fontSize = 10.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        TextButton(onClick = { ai.antigem.data.pro.SelfImproveQueue.approve(imp.id) }) {
+                                            Text("Approve", fontSize = 10.sp)
+                                        }
+                                        TextButton(onClick = { ai.antigem.data.pro.SelfImproveQueue.reject(imp.id) }) {
+                                            Text("Reject", fontSize = 10.sp)
+                                        }
                                     }
                                 }
                                 if (briefing.isNotBlank()) {

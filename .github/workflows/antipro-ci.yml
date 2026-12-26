@@ -1,74 +1,36 @@
-name: AntiGem Pro APK Build
+name: AntiGem Pro CI
 
 on:
-  workflow_dispatch:
-    inputs:
-      app_id:
-        description: '10-character Android package ID for side-by-side install'
-        required: false
-        default: 'ai.antipro'
-      app_name:
-        description: 'Launcher display name'
-        required: false
-        default: 'AntiGem Pro'
   push:
-    branches:
-      - feat/antipro-supercharge
+    branches: [main, feat/antipro-supercharge]
+  pull_request:
+    branches: [main]
 
 jobs:
-  build-arm64-debug:
+  test-rust:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-
     steps:
-      - name: Checkout repository with submodules
-        uses: actions/checkout@v4
-        with:
-          submodules: recursive
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run Rust core tests
+        working-directory: rust/antipro_core
+        run: cargo test
 
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
+  test-kotlin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: '1.23'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Restore stable debug keystore (if configured)
-        if: env.DEBUG_KEYSTORE_BASE64 != ''
-        env:
-          DEBUG_KEYSTORE_BASE64: ${{ secrets.ANTIPRO_DEBUG_KEYSTORE_BASE64 }}
+      - name: Run AntiGem Pro unit tests
         run: |
-          mkdir -p "$HOME/.android"
-          echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > "$HOME/.android/debug.keystore"
-
-      - name: Build AntiGem Pro arm64 debug APK
-        run: |
-          APP_ID="${{ github.event.inputs.app_id || 'ai.antipro' }}"
-          APP_NAME="${{ github.event.inputs.app_name || 'AntiGem Pro' }}"
-          ./gradlew :app:assembleDebug \
-            -PappId="$APP_ID" \
-            -PappName="$APP_NAME" \
-            -Pabi=arm64 \
-            -Dorg.gradle.jvmargs="-Xmx4096m -XX:+UseG1GC" \
-            -Dorg.gradle.workers.max=4 \
-            -Dkotlin.daemon.jvmargs="-Xmx6144m -XX:+UseG1GC"
-
-      - name: Verify APK metadata and hash
-        run: |
-          APK=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
-          ls -lh "$APK"
-          sha256sum "$APK"
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: AntiGem-Pro-arm64-debug
-          path: app/build/outputs/apk/debug/*.apk
-          retention-days: 30
+          ./gradlew -PappId=ai.antipro -PappName="AntiGem Pro" -Pabi=arm64 \
+            :app:testDebugUnitTest \
+            --tests "ai.antigem.data.pro.*" \
+            --tests "ai.antigem.data.ipc.*" \
+            --tests "ai.antigem.data.automation.*" \
+            --tests "ai.antigem.data.voice.*" \
+            --tests "ai.antigem.data.local.TermuxRelocationTest" \
+            --no-daemon

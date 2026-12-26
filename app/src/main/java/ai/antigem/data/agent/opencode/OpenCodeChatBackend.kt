@@ -872,6 +872,13 @@ class OpenCodeChatBackend(
                 }
             }
             val (body, bytes) = res.getOrElse { e ->
+                val msg = e.message.orEmpty()
+                ai.antigem.data.pro.QuotaFailoverCoordinator.evaluateError(
+                    chatId = id,
+                    currentAgent = ai.antigem.domain.model.AgentKind.OPENCODE,
+                    errorText = msg,
+                    summaryHint = "OpenCode error on session $id"
+                )
                 _conversationError.value = L.agent.openCodeChatBackend.couldNotLoadThisChatMessage(e.message)
                 return
             }

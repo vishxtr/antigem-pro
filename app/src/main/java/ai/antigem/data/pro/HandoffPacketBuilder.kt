@@ -55,16 +55,23 @@ object HandoffPacketBuilder {
             if (input.originalGoal.isNotBlank()) {
                 appendLine("GOAL: ${input.originalGoal.trim().take(1_600)}")
             }
-            if (input.sharedMemory.isNotBlank()) {
+            val memBlock = input.sharedMemory.trim().ifBlank {
+                SharedMemoryStore.buildRelevantContextSnippet(
+                    query = input.originalGoal,
+                    maxChars = 1_200,
+                    topK = 5
+                )
+            }
+            if (memBlock.isNotBlank()) {
                 appendLine("MEM:")
-                appendLine(input.sharedMemory.trim().take(1_400))
+                appendLine(memBlock.take(1_400))
             }
             if (input.swarmToon.isNotBlank()) {
                 appendLine(input.swarmToon.trim().take(900))
             }
             if (input.gitSnapshot.isNotBlank()) {
                 appendLine("GIT:")
-                appendLine(ToolOutputTrimmer.trim(input.gitSnapshot.trim(), 1_400))
+                appendLine(ToolOutputTrimmer.compressCommandOutput("git diff", input.gitSnapshot.trim(), 1_400))
             }
             if (trimmedTranscript.isNotBlank()) {
                 appendLine("CTX:")
