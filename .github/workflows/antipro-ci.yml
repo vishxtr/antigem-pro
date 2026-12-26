@@ -34,3 +34,17 @@ jobs:
             --tests "ai.antigem.data.voice.*" \
             --tests "ai.antigem.data.local.TermuxRelocationTest" \
             --no-daemon
+
+  build-release:
+    needs: [test-rust, test-kotlin]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build R8 Release APK (arm64)
+        run: |
+          ./gradlew -PappId=ai.antipro -PappName="AntiGem Pro" -Pabi=arm64 -Pnetcap=bundle \
+            :app:assembleRelease --no-daemon

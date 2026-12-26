@@ -25,10 +25,11 @@ object ProHindiLabels {
 
     fun setHindi(context: Context, enabled: Boolean) {
         _hindi.value = enabled
-        runCatching {
+        val ignored = runCatching {
             context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit().putBoolean(KEY_HINDI, enabled).apply()
         }
+        if (ignored.isFailure) return
     }
 
     fun t(en: String, hi: String): String = if (_hindi.value) hi else en

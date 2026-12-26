@@ -74,7 +74,8 @@ class AndroidSpeechTranscriber(
         errorStreak = 0
         val gen = ++sessionGen
         main.removeCallbacksAndMessages(null)
-        main.post { if (gen == sessionGen) begin(gen, silentRestart = false) }
+        val suppressInitial = ai.antigem.data.voice.FullDuplexBargeInMonitor.enabled
+        main.post { if (gen == sessionGen) begin(gen, silentRestart = suppressInitial) }
     }
 
     private fun schedule(gen: Int, delayMs: Long, action: () -> Unit) {
@@ -98,7 +99,7 @@ class AndroidSpeechTranscriber(
 
     private fun listen(gen: Int, silentRestart: Boolean) {
         if (!active || paused || gen != sessionGen) return
-        if (silentRestart) suppressBeepBriefly()
+        if (silentRestart || ai.antigem.data.voice.FullDuplexBargeInMonitor.enabled) suppressBeepBriefly()
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
