@@ -169,24 +169,35 @@ fun ControlHubSheet(
             ) {
                 dockTabs.forEach { d ->
                     val label = if (hindiOn) d.hi else d.en
-                    val targetTab = when (d) {
-                        ai.antigem.data.pro.ProHindiLabels.DockTab.HOME -> 0
-                        ai.antigem.data.pro.ProHindiLabels.DockTab.CHAT -> 0
-                        ai.antigem.data.pro.ProHindiLabels.DockTab.LIVE -> 2
-                        ai.antigem.data.pro.ProHindiLabels.DockTab.WORK -> 1
-                        ai.antigem.data.pro.ProHindiLabels.DockTab.MORE -> 2
+                    val isSelected = when (d) {
+                        ai.antigem.data.pro.ProHindiLabels.DockTab.HOME -> selectedTab == 0
+                        ai.antigem.data.pro.ProHindiLabels.DockTab.WORK -> selectedTab == 1
+                        ai.antigem.data.pro.ProHindiLabels.DockTab.LIVE -> selectedTab == 2
+                        else -> false
                     }
                     Surface(
                         modifier = Modifier.weight(1f).clickable {
                             focusManager.clearFocus()
-                            selectedTab = targetTab
+                            when (d) {
+                                ai.antigem.data.pro.ProHindiLabels.DockTab.HOME -> selectedTab = 0
+                                ai.antigem.data.pro.ProHindiLabels.DockTab.CHAT -> onDismiss()
+                                ai.antigem.data.pro.ProHindiLabels.DockTab.LIVE -> selectedTab = 2
+                                ai.antigem.data.pro.ProHindiLabels.DockTab.WORK -> selectedTab = 1
+                                ai.antigem.data.pro.ProHindiLabels.DockTab.MORE -> {
+                                    selectedTab = 2
+                                    val brief = ai.antigem.data.pro.DailyBriefingManager.generateText()
+                                    Toast.makeText(context, brief.take(140), Toast.LENGTH_SHORT).show()
+                                }
+                            }
                         },
                         shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant
+                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
                     ) {
                         Text(
                             text = label,
                             fontSize = 11.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                            color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             modifier = Modifier.padding(vertical = 6.dp)
@@ -863,8 +874,9 @@ fun ControlHubSheet(
                                             color = if (health.storageLevel == ai.antigem.data.automation.DeviceHealthWatchdog.StorageLevel.CRITICAL)
                                                 MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
-                                        val rtkTokens = ai.antigem.data.pro.ToolOutputTrimmer.estimatedTokensSaved()
-                                        val rtkCmds = ai.antigem.data.pro.ToolOutputTrimmer.commandsCompressed()
+                                        val rtkStats by ai.antigem.data.pro.ToolOutputTrimmer.stats.collectAsState()
+                                        val rtkTokens = rtkStats.estimatedTokensSaved
+                                        val rtkCmds = rtkStats.commandsCompressed
                                         val vaultEntries by ai.antigem.data.pro.ProviderVault.providers.collectAsState()
                                         val geminiKey = remember(vaultEntries) {
                                             ai.antigem.data.pro.ProviderVault.findGeminiApiKey(context)

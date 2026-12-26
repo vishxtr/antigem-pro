@@ -1101,7 +1101,9 @@ object JarvisController {
         "than", "just", "please", "maybe", "can", "could", "should", "would", "will", "this", "these", "those", "its", "our"
     )
 
-    /** The pause that ends the sentence. Smart mode waits longer when the sentence sounds unfinished. */
+    private val turnEndDetector = ai.antigem.data.voice.FullDuplexBargeInMonitor.TurnEndDetector()
+
+    /** The pause that ends the sentence. Smart mode waits longer when the sentence sounds unfinished (EN + Hinglish). */
     private fun effectivePause(text: String, origin: Origin, mode: String): Long {
         val base = JarvisPreferences.silenceMs.value.toLong().coerceIn(600, 4000)
         if (mode != "smart") return base
@@ -1112,7 +1114,9 @@ object JarvisController {
         if (end.endsWith("?") || end.endsWith(".") || end.endsWith("!")) f *= 0.85
         if (origin == Origin.ASK || expectingReply) { if (words.size <= 3) f *= 0.6 }
         else if (words.size <= 2) f *= 1.25
-        return (base * f).toLong().coerceIn(500, 6000)
+        val computed = (base * f).toLong().coerceIn(500, 6000)
+        val turnMin = turnEndDetector.requiredSilenceMs(text)
+        return maxOf(computed, if (turnMin > base) turnMin else computed)
     }
 
     /** A cancel phrase ended the sentence: nothing is sent. */

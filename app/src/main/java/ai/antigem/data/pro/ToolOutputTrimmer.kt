@@ -62,8 +62,17 @@ object ToolOutputTrimmer {
         }
     }
 
+    data class RtkStats(
+        val savedBytes: Long = 0L,
+        val commandsCompressed: Long = 0L
+    ) {
+        val estimatedTokensSaved: Long get() = savedBytes / 4L
+    }
+
     private val _totalSavedBytes = java.util.concurrent.atomic.AtomicLong(0L)
     private val _commandsCompressed = java.util.concurrent.atomic.AtomicLong(0L)
+    private val _stats = kotlinx.coroutines.flow.MutableStateFlow(RtkStats())
+    val stats: kotlinx.coroutines.flow.StateFlow<RtkStats> = _stats
 
     fun totalSavedBytes(): Long = _totalSavedBytes.get()
     fun commandsCompressed(): Long = _commandsCompressed.get()
@@ -71,6 +80,7 @@ object ToolOutputTrimmer {
     fun resetSavingsStats() {
         _totalSavedBytes.set(0L)
         _commandsCompressed.set(0L)
+        _stats.value = RtkStats()
     }
 
     /**
@@ -83,8 +93,9 @@ object ToolOutputTrimmer {
             ?: compressCommandOutputKotlin(command, raw, maxChars)
         val saved = (raw.length - result.length).coerceAtLeast(0).toLong()
         if (saved > 0L) {
-            _totalSavedBytes.addAndGet(saved)
-            _commandsCompressed.incrementAndGet()
+            val total = _totalSavedBytes.addAndGet(saved)
+            val count = _commandsCompressed.incrementAndGet()
+            _stats.value = RtkStats(savedBytes = total, commandsCompressed = count)
         }
         return result
     }
