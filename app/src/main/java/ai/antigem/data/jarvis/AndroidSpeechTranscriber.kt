@@ -34,6 +34,14 @@ class AndroidSpeechTranscriber(
         private const val MINIMUM_LISTEN_MS = 15_000L
         private const val MAX_CONSECUTIVE_ERRORS = 5
         private const val MUTE_RESTORE_MS = 450L
+
+        /**
+         * On Android 15 (e.g., Moto G54 5G), Google's SpeechRecognizer plays its mic-open/close
+         * earcon chime on STREAM_MUSIC. Mute STREAM_MUSIC briefly ONLY when full-duplex is enabled
+         * and no media/music is actively playing so we never cut off Spotify/YouTube/TTS.
+         */
+        fun shouldMuteMusicForEarcon(fullDuplexEnabled: Boolean, isMusicActive: Boolean): Boolean =
+            fullDuplexEnabled && !isMusicActive
     }
 
     private val app = context.applicationContext
@@ -50,6 +58,7 @@ class AndroidSpeechTranscriber(
     @Volatile private var sessionGen = 0
     @Volatile private var errorStreak = 0
     @Volatile private var beepMuted = false
+    @Volatile private var musicMuted = false
     private var unmuteRunnable: Runnable? = null
 
     private var onPartial: (String) -> Unit = {}
@@ -128,6 +137,14 @@ class AndroidSpeechTranscriber(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 am.adjustStreamVolume(AudioManager.STREAM_NOTIFICATION, AudioManager.ADJUST_MUTE, 0)
                 am.adjustStreamVolume(AudioManager.STREAM_SYSTEM, AudioManager.ADJUST_MUTE, 0)
+                val muteMusic = shouldMuteMusicForEarcon(
+                    ai.antigem.data.voice.FullDuplexBargeInMonitor.enabled,
+                    am.isMusicActive
+                )
+                if (muteMusic) {
+                    am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
+                    musicMuted = true
+                }
                 beepMuted = true
                 val r = Runnable { restoreBeep() }
                 unmuteRunnable = r
@@ -139,22 +156,34 @@ class AndroidSpeechTranscriber(
     private fun restoreBeep() {
         unmuteRunnable?.let { main.removeCallbacks(it) }
         unmuteRunnable = null
-        if (!beepMuted) return
+        if (!beepMuted && !musicMuted) return
         val am = audioManager ?: return
+        val wasMusicMuted = musicMuted
+        val wasBeepMuted = beepMuted
         beepMuted = false
+        musicMuted = false
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                am.adjustStreamVolume(AudioManager.STREAM_NOTIFICATION, AudioManager.ADJUST_UNMUTE, 0)
-                am.adjustStreamVolume(AudioManager.STREAM_SYSTEM, AudioManager.ADJUST_UNMUTE, 0)
+                if (wasBeepMuted) {
+                    am.adjustStreamVolume(AudioManager.STREAM_NOTIFICATION, AudioManager.ADJUST_UNMUTE, 0)
+                    am.adjustStreamVolume(AudioManager.STREAM_SYSTEM, AudioManager.ADJUST_UNMUTE, 0)
+                }
+                if (wasMusicMuted) {
+                    am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+                }
             }
         }
     }
 
     private fun destroyRecognizer() {
-        restoreBeep()
+        val hadRec = recognizer != null
+        if (hadRec && ai.antigem.data.voice.FullDuplexBargeInMonitor.enabled) {
+            suppressBeepBriefly()
+        }
         runCatching { recognizer?.cancel() }
         runCatching { recognizer?.destroy() }
         recognizer = null
+        if (!hadRec) restoreBeep()
     }
 
     private val listener = object : RecognitionListener {
