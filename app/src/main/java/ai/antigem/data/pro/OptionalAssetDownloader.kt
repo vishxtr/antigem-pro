@@ -1,5 +1,6 @@
 package ai.antigem.data.pro
 
+import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,11 +13,15 @@ import java.net.URL
 import java.util.zip.GZIPInputStream
 
 /**
- * Safe, HTTPS-only, atomic downloader for verified public ungated assets listed in
+ * Safe, HTTPS-only, atomic downloader for verified public & optional BYOK-gated assets listed in
  * [LocalModelRegistry.SPECS]. Never writes partial/corrupt files, checks free storage first,
- * handles `.gz` decompression cleanly, and auto-registers Blood Browser MCP after install.
+ * handles `.gz` decompression cleanly, attaches HF tokens ONLY to verified Hugging Face hosts,
+ * and auto-registers Blood Browser MCP after install.
  */
 object OptionalAssetDownloader {
+
+    private const val PREFS = "antipro_hf_vault"
+    private const val KEY_HF_TOKEN = "hf_token_enc"
 
     enum class Phase { IDLE, DOWNLOADING, READY, FAILED }
 
@@ -34,6 +39,38 @@ object OptionalAssetDownloader {
         if (trimmed.isEmpty()) return false
         val uri = runCatching { URI(trimmed) }.getOrNull() ?: return false
         return uri.scheme?.lowercase() == "https" && !uri.host.isNullOrBlank()
+    }
+
+    /** Strict host check so a user's Hugging Face token is never sent to any other domain. */
+    fun isHuggingFaceHost(rawUrl: String?): Boolean {
+        if (!isSafeDownloadUrl(rawUrl)) return false
+        val host = runCatching { URI(rawUrl!!.trim()).host?.lowercase().orEmpty() }.getOrDefault("")
+        return host == "huggingface.co" || host.endsWith(".hf.co")
+    }
+
+    fun saveHfToken(context: Context, token: String) {
+        val clean = token.trim()
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (clean.isEmpty()) {
+            prefs.edit().remove(KEY_HF_TOKEN).apply()
+        } else {
+            prefs.edit().putString(KEY_HF_TOKEN, KeystoreCrypto.encryptOrPlain(clean)).apply()
+        }
+    }
+
+    fun loadHfToken(context: Context): String? {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_HF_TOKEN, null)
+            ?.takeIf { it.isNotBlank() } ?: return null
+        return runCatching { KeystoreCrypto.decryptOrRaw(raw) }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    fun clearHfToken(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_HF_TOKEN).apply()
+    }
+
+    fun maskedHfToken(context: Context): String? {
+        val t = loadHfToken(context) ?: return null
+        return if (t.length <= 6) "Saved (••••)" else "Saved (${t.take(3)}…••••)"
     }
 
     fun hasEnoughSpace(homeDir: File, approxSizeMb: Int): Boolean {
@@ -69,10 +106,20 @@ object OptionalAssetDownloader {
         return total
     }
 
-    fun downloadOne(homeDir: File, spec: LocalModelRegistry.ModelSpec): Pair<Boolean, String> {
+    fun downloadOne(
+        homeDir: File,
+        spec: LocalModelRegistry.ModelSpec,
+        bearerToken: String? = null
+    ): Pair<Boolean, String> {
         val urlStr = spec.downloadUrl
         if (!isSafeDownloadUrl(urlStr)) {
             val msg = if (spec.isGated) "Gated license — manual install required" else "No direct public URL configured"
+            update(spec.id, ItemState(Phase.FAILED, 0, msg))
+            return false to msg
+        }
+        val cleanToken = bearerToken?.trim()?.takeIf { it.isNotEmpty() }
+        if (spec.isGated && cleanToken == null) {
+            val msg = "Save Hugging Face token above first"
             update(spec.id, ItemState(Phase.FAILED, 0, msg))
             return false to msg
         }
@@ -97,11 +144,15 @@ object OptionalAssetDownloader {
                 connectTimeout = 20_000
                 readTimeout = 60_000
                 setRequestProperty("User-Agent", "AntiGemPro/3.0")
+                if (cleanToken != null && isHuggingFaceHost(urlStr)) {
+                    setRequestProperty("Authorization", "Bearer $cleanToken")
+                }
             }
             val code = conn.responseCode
             if (code !in 200..299) {
                 conn.disconnect()
-                error("HTTP $code")
+                val hint = if (code == 401 || code == 403) " (check HF token & accept repo license)" else ""
+                error("HTTP $code$hint")
             }
             val totalLen = conn.contentLengthLong.coerceAtLeast(0L)
             var readTotal = 0L
@@ -161,14 +212,17 @@ object OptionalAssetDownloader {
         }
     }
 
-    /** Downloads all verified public ungated assets sequentially and auto-registers Blood Browser MCP. */
-    fun downloadAllVerified(homeDir: File): String {
+    /** Downloads all verified public assets (plus gated HF models if [hfToken] is provided). */
+    fun downloadAllVerified(homeDir: File, hfToken: String? = null): String {
         LocalModelRegistry.ensureDirectories(homeDir)
-        val targets = LocalModelRegistry.SPECS.filter { isSafeDownloadUrl(it.downloadUrl) }
+        val cleanToken = hfToken?.trim()?.takeIf { it.isNotEmpty() }
+        val targets = LocalModelRegistry.SPECS.filter {
+            isSafeDownloadUrl(it.downloadUrl) && (!it.isGated || cleanToken != null)
+        }
         var okCount = 0
         var failCount = 0
         for (spec in targets) {
-            val (ok, _) = downloadOne(homeDir, spec)
+            val (ok, _) = downloadOne(homeDir, spec, bearerToken = if (spec.isGated) cleanToken else null)
             if (ok) okCount++ else failCount++
         }
         return "Setup complete: $okCount/${targets.size} downloaded" + if (failCount > 0) " ($failCount failed)" else ""

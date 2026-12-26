@@ -166,4 +166,13 @@ class V22EdgeCaseTest {
             home.deleteRecursively()
         }
     }
+
+    @Test
+    fun huggingFaceHostCheckIsStrict() {
+        assertTrue(OptionalAssetDownloader.isHuggingFaceHost("https://huggingface.co/neuphonic/neutts-mini-1/resolve/main/neutts-backbone-q8_0.gguf"))
+        assertTrue(OptionalAssetDownloader.isHuggingFaceHost("https://cdn-lfs.hf.co/repos/foo"))
+        assertFalse(OptionalAssetDownloader.isHuggingFaceHost("https://evil-huggingface.co/steal"))
+        assertFalse(OptionalAssetDownloader.isHuggingFaceHost("https://github.com/snakers4/silero-vad"))
+        assertFalse(OptionalAssetDownloader.isHuggingFaceHost("http://huggingface.co/insecure"))
+    }
 }

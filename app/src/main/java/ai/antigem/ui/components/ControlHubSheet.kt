@@ -1347,6 +1347,8 @@ fun ControlHubSheet(
                     val toolsHome = remember { ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context) }
                     val dlStates by ai.antigem.data.pro.OptionalAssetDownloader.states.collectAsState()
                     var modelRefresh by remember { mutableIntStateOf(0) }
+                    var hfTokenInput by remember { mutableStateOf("") }
+                    var hfStatus by remember { mutableStateOf(ai.antigem.data.pro.OptionalAssetDownloader.maskedHfToken(context)) }
                     val modelStates = remember(modelRefresh, dlStates) {
                         ai.antigem.data.pro.LocalModelRegistry.inspectAll(toolsHome)
                     }
@@ -1373,7 +1375,7 @@ fun ControlHubSheet(
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        "Downloads verified public assets (Silero VAD 2.1 MB + Blood Browser 12.5 MB) and auto-registers Blood MCP. Gated/manual models stay optional.",
+                                        "Downloads verified public assets (Silero VAD 2.1 MB + Blood Browser 12.5 MB) and auto-registers Blood MCP. Add a read-only HF token below to also download NeuTTS Mini 1.",
                                         fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
@@ -1382,8 +1384,9 @@ fun ControlHubSheet(
                                             enabled = !anyDownloading,
                                             onClick = {
                                                 scope.launch {
+                                                    val token = ai.antigem.data.pro.OptionalAssetDownloader.loadHfToken(context)
                                                     val msg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                                        ai.antigem.data.pro.OptionalAssetDownloader.downloadAllVerified(toolsHome)
+                                                        ai.antigem.data.pro.OptionalAssetDownloader.downloadAllVerified(toolsHome, token)
                                                     }
                                                     modelRefresh++
                                                     Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
@@ -1398,6 +1401,49 @@ fun ControlHubSheet(
                                             Toast.makeText(context, "Copied model paths", Toast.LENGTH_SHORT).show()
                                         }) {
                                             Text("Copy Paths", fontSize = 11.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            Card(shape = RoundedCornerShape(10.dp)) {
+                                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        "Hugging Face Token (Encrypted BYOK)",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        hfStatus ?: "Not set · Needed only for gated models (NeuTTS Mini 1). Never synced.",
+                                        fontSize = 10.sp,
+                                        color = if (hfStatus != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    OutlinedTextField(
+                                        value = hfTokenInput,
+                                        onValueChange = { hfTokenInput = it },
+                                        placeholder = { Text("hf_... (read-only token)", fontSize = 11.sp) },
+                                        singleLine = true,
+                                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(
+                                            enabled = hfTokenInput.trim().isNotEmpty(),
+                                            onClick = {
+                                                ai.antigem.data.pro.OptionalAssetDownloader.saveHfToken(context, hfTokenInput)
+                                                hfTokenInput = ""
+                                                hfStatus = ai.antigem.data.pro.OptionalAssetDownloader.maskedHfToken(context)
+                                                Toast.makeText(context, "HF token saved encrypted on device", Toast.LENGTH_SHORT).show()
+                                            }
+                                        ) { Text("Save Token", fontSize = 11.sp) }
+                                        if (hfStatus != null) {
+                                            TextButton(onClick = {
+                                                ai.antigem.data.pro.OptionalAssetDownloader.clearHfToken(context)
+                                                hfStatus = null
+                                                Toast.makeText(context, "HF token removed", Toast.LENGTH_SHORT).show()
+                                            }) { Text("Clear", fontSize = 11.sp) }
                                         }
                                     }
                                 }
@@ -1448,8 +1494,11 @@ fun ControlHubSheet(
                                                 enabled = !isBusy,
                                                 onClick = {
                                                     scope.launch {
+                                                        val token = if (m.spec.isGated) {
+                                                            ai.antigem.data.pro.OptionalAssetDownloader.loadHfToken(context)
+                                                        } else null
                                                         val (_, msg) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                                            ai.antigem.data.pro.OptionalAssetDownloader.downloadOne(toolsHome, m.spec)
+                                                            ai.antigem.data.pro.OptionalAssetDownloader.downloadOne(toolsHome, m.spec, token)
                                                         }
                                                         modelRefresh++
                                                         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()

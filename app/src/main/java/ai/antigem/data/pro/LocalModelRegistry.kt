@@ -61,7 +61,8 @@ object LocalModelRegistry {
             approxSizeMb = 81,
             minBytes = 10_000_000L,
             recommendedThreads = 2,
-            note = "Offline EN CPU TTS (~48ms first word; gated HF license, no Hindi yet)",
+            note = "Offline EN CPU TTS (~48ms first word; gated HF token required, no Hindi yet)",
+            downloadUrl = "https://huggingface.co/neuphonic/neutts-mini-1/resolve/main/neutts-backbone-q8_0.gguf",
             isGated = true
         ),
         ModelSpec(
