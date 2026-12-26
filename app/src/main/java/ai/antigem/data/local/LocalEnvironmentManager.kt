@@ -681,11 +681,10 @@ object LocalEnvironmentManager {
             |esac
             |shift
             |
-            |EXTRA_ARGS=()
             |if [ ! -t 0 ]; then
             |    INPUT=${'$'}(timeout 0.1 cat 2>/dev/null || true)
             |    if [ -n "${'$'}INPUT" ]; then
-            |        EXTRA_ARGS=(--es text "${'$'}INPUT" --es message "${'$'}INPUT" --es content "${'$'}INPUT")
+            |        set -- --es text "${'$'}INPUT" --es message "${'$'}INPUT" --es content "${'$'}INPUT" "${'$'}@"
             |    fi
             |fi
             |
@@ -698,7 +697,6 @@ object LocalEnvironmentManager {
             |    -n "$pkg/ai.antigem.data.receiver.TermuxApiReceiver" \
             |    --es "api_method" "${'$'}METHOD" \
             |    --es "socket_output" "${'$'}TMP_OUT" \
-            |    "${'$'}{EXTRA_ARGS[@]}" \
             |    "${'$'}@" > /dev/null 2>&1
             |
             |# only these answer (BatteryStatus, Clipboard without "set"): the receiver writes the answer to TMP_OUT after am

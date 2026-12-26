@@ -154,7 +154,8 @@ android {
             buildConfigField("boolean", "HAS_CHROOT", "${hasChroot("release")}")
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("release")
+            // Keep identical signing cert (debug.keystore) for side-by-side ai.antipro updates with zero data loss.
+            signingConfig = if (isProRelease) signingConfigs.getByName("debug") else signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

@@ -32,4 +32,27 @@ object ProHindiLabels {
     }
 
     fun t(en: String, hi: String): String = if (_hindi.value) hi else en
+
+    enum class DockTab(val en: String, val hi: String) {
+        HOME("Home", "होम"),
+        CHAT("Chat", "चैट"),
+        LIVE("Live", "लाइव"),
+        WORK("Work", "काम"),
+        MORE("More", "और");
+
+        fun label(): String = if (_hindi.value) hi else en
+    }
+
+    fun quickDockTabs(): List<DockTab> = DockTab.entries
+
+    // Full Pro Hub bilingual labels
+    fun tabAgents(): String = t("Agents", "एजेंट")
+    fun tabMemory(): String = t("Memory", "मेमोरी")
+    fun tabSafety(): String = t("Safety", "सुरक्षा")
+    fun proSuiteTitle(): String = t("Pro Suite (CRM · Briefing · Self-Improve)", "प्रो सूट (CRM · ब्रीफिंग · सुधार)")
+    fun dailyBriefing(): String = t("Daily Briefing", "दैनिक ब्रीफिंग")
+    fun approveImprove(): String = t("Approve L0/L1", "मंजूरी दें")
+    fun backupNow(): String = t("Backup Now", "बैकअप लें")
+    fun restoreSetup(): String = t("Restore Setup", "रीस्टोर करें")
+    fun stopAll(): String = t("STOP ALL", "सब रोकें")
 }
