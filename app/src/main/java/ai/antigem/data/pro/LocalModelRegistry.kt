@@ -1,0 +1,111 @@
+package ai.antigem.data.pro
+
+import java.io.File
+
+/**
+ * Hardware-aware registry for optional external offline models & lightweight arm64 tools
+ * stored under `~/.agents/models/` (never bloating the base APK).
+ *
+ * Tuned for mid-range ARM64 phones such as Moto G54 5G (Dimensity 7020, 12 GB RAM,
+ * Armv8.2-A, no desktop GPU): caps background inference to 2 CPU threads so the 120 Hz UI
+ * stays responsive and thermals/battery stay cool.
+ */
+object LocalModelRegistry {
+
+    enum class Status { READY, MISSING, LOW_STORAGE }
+
+    data class ModelSpec(
+        val id: String,
+        val label: String,
+        val relativePath: String,
+        val approxSizeMb: Int,
+        val minBytes: Long,
+        val recommendedThreads: Int,
+        val note: String
+    )
+
+    data class ModelState(
+        val spec: ModelSpec,
+        val status: Status,
+        val actualBytes: Long
+    )
+
+    val SPECS = listOf(
+        ModelSpec(
+            id = "silero_vad",
+            label = "Silero VAD (ONNX)",
+            relativePath = "silero_vad.onnx",
+            approxSizeMb = 2,
+            minBytes = 1_024L,
+            recommendedThreads = 1,
+            note = "Neural speech barge-in (fallback: Adaptive Floor + ZCR DSP)"
+        ),
+        ModelSpec(
+            id = "wake_word",
+            label = "Wake Word (ONNX)",
+            relativePath = "wake_word.onnx",
+            approxSizeMb = 4,
+            minBytes = 1_024L,
+            recommendedThreads = 1,
+            note = "Offline keyword spotting"
+        ),
+        ModelSpec(
+            id = "neutts_mini_1",
+            label = "NeuTTS Mini 1 (Q8_0)",
+            relativePath = "neutts/neutts-backbone-q8_0.gguf",
+            approxSizeMb = 81,
+            minBytes = 10_000_000L,
+            recommendedThreads = 2,
+            note = "Offline EN CPU TTS (~48ms first word, word timestamps; no Hindi yet)"
+        ),
+        ModelSpec(
+            id = "ocria_nano_15",
+            label = "OCRia Nano 1.5",
+            relativePath = "ocria/model.onnx",
+            approxSizeMb = 55,
+            minBytes = 5_000_000L,
+            recommendedThreads = 2,
+            note = "Offline CPU PDF/document OCR for Property CRM & bills"
+        ),
+        ModelSpec(
+            id = "blood_browser",
+            label = "Blood Browser (arm64)",
+            relativePath = "bin/blood-browser",
+            approxSizeMb = 26,
+            minBytes = 5_000_000L,
+            recommendedThreads = 2,
+            note = "Read-only public web Markdown MCP (keep off logins/banking)"
+        )
+    )
+
+    /** Safe default thread cap for Dimensity 7020 / 8-core mobile SoCs to prevent 120 Hz UI jitter. */
+    fun recommendedMobileThreads(cpuCores: Int): Int = when {
+        cpuCores >= 8 -> 2
+        cpuCores >= 4 -> 2
+        else -> 1
+    }
+
+    fun inspectAll(
+        homeDir: File,
+        freeSpaceMb: Long = (if (homeDir.exists()) homeDir.usableSpace else homeDir.parentFile?.usableSpace ?: 0L) / (1024L * 1024L)
+    ): List<ModelState> {
+        val modelsRoot = File(homeDir, ".agents/models")
+        return SPECS.map { spec ->
+            val f = File(modelsRoot, spec.relativePath)
+            val exists = f.isFile && f.length() >= spec.minBytes
+            val status = when {
+                exists -> Status.READY
+                freeSpaceMb in 1 until (spec.approxSizeMb * 2L + 250L) -> Status.LOW_STORAGE
+                else -> Status.MISSING
+            }
+            ModelState(spec = spec, status = status, actualBytes = if (f.isFile) f.length() else 0L)
+        }
+    }
+
+    fun summaryLine(homeDir: File): String {
+        val states = inspectAll(homeDir)
+        val ready = states.count { it.status == Status.READY }
+        val threads = recommendedMobileThreads(Runtime.getRuntime().availableProcessors())
+        return "Models: $ready/${states.size} ready · CPU cap: $threads thr"
+    }
+}

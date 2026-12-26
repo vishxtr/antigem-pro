@@ -34,11 +34,15 @@ object LowBandwidthPolicy {
     const val DEFAULT_WS_PING_SEC = 45L
     const val MAX_RECONNECT_BACKOFF_MS = 15_000L
 
-    /** Capped exponential backoff (`1s → 2s → 4s → 8s → 15s`). */
+    /** Capped, overflow-safe exponential backoff (`1s → 2s → 4s → 8s → 15s`). */
     fun backoffDelayMs(attempt: Int, baseMs: Long = 1_000L, maxMs: Long = MAX_RECONNECT_BACKOFF_MS): Long {
-        val safeAttempt = attempt.coerceIn(0, 10)
-        val raw = baseMs * (1L shl safeAttempt)
-        return min(raw.coerceAtLeast(baseMs), maxMs)
+        val safeMax = maxMs.coerceAtLeast(0L)
+        if (safeMax == 0L) return 0L
+        val safeBase = baseMs.coerceAtLeast(1L)
+        if (safeBase >= safeMax) return safeMax
+        val safeAttempt = attempt.coerceIn(0, 30)
+        val shift = 1L shl safeAttempt
+        return if (safeBase > safeMax / shift) safeMax else safeBase * shift
     }
 
     fun isRetryableHttpCode(code: Int): Boolean =

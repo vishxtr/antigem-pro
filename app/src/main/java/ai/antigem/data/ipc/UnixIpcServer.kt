@@ -31,6 +31,7 @@ object UnixIpcServer {
     private val running = AtomicBoolean(false)
     private val connectedClients = AtomicInteger(0)
     private var serverSocket: LocalServerSocket? = null
+    @Volatile private var appContext: Context? = null
     @Volatile var socketPath: String = ""
         private set
 
@@ -38,6 +39,7 @@ object UnixIpcServer {
     fun clientCount(): Int = connectedClients.get()
 
     fun start(context: Context) {
+        appContext = context.applicationContext
         if (!running.compareAndSet(false, true)) return
         val runDir = File(context.applicationContext.filesDir, "run").apply { mkdirs() }
         val sockFile = File(runDir, "antipro-ipc.sock")
@@ -303,6 +305,40 @@ object UnixIpcServer {
                         .put("saved_bytes", ai.antigem.data.pro.ToolOutputTrimmer.totalSavedBytes())
                         .put("commands", ai.antigem.data.pro.ToolOutputTrimmer.commandsCompressed())
                         .put("est_tokens_saved", ai.antigem.data.pro.ToolOutputTrimmer.estimatedTokensSaved())
+                }
+
+                "models_status" -> {
+                    val ctx = appContext ?: return JSONObject().put("ok", false).put("error", "IPC not initialized")
+                    val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(ctx)
+                    val arr = JSONArray()
+                    ai.antigem.data.pro.LocalModelRegistry.inspectAll(home).forEach { m ->
+                        arr.put(
+                            JSONObject()
+                                .put("id", m.spec.id)
+                                .put("label", m.spec.label)
+                                .put("status", m.status.name)
+                                .put("approx_mb", m.spec.approxSizeMb)
+                                .put("threads", m.spec.recommendedThreads)
+                        )
+                    }
+                    JSONObject()
+                        .put("ok", true)
+                        .put("summary", ai.antigem.data.pro.LocalModelRegistry.summaryLine(home))
+                        .put("models", arr)
+                }
+
+                "blood_check" -> {
+                    val url = req.optString("url")
+                    val safe = ai.antigem.data.pro.BloodBrowserMcpHelper.isSafePublicUrl(url)
+                    JSONObject().put("ok", true).put("safe", safe).put("url", url)
+                }
+
+                "antipro_exec" -> {
+                    val (ok, msg) = ai.antigem.data.pro.CompactToolDispatcher.dispatchLocal(
+                        req.optString("action"),
+                        req.optString("arg")
+                    )
+                    JSONObject().put("ok", ok).put("result", msg)
                 }
 
                 else -> JSONObject().put("ok", false).put("error", "Unknown cmd: $cmd")

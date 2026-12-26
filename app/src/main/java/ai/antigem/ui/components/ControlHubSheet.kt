@@ -892,6 +892,15 @@ fun ControlHubSheet(
                                             fontSize = 11.sp,
                                             color = MaterialTheme.colorScheme.primary
                                         )
+                                        val modelsLine = remember {
+                                            val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context)
+                                            ai.antigem.data.pro.LocalModelRegistry.summaryLine(home)
+                                        }
+                                        Text(
+                                            "$modelsLine · Vault presets: ${ai.antigem.data.pro.ProviderVaultPresets.ALL.size} (Groq/Gemini/DeepSeek/Kimi)",
+                                            fontSize = 10.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                         if (!geminiKey.isNullOrBlank()) {
                                             TextButton(onClick = {
                                                 val appCtx = context.applicationContext

@@ -1,0 +1,94 @@
+package ai.antigem.data.pro
+
+import ai.antigem.data.voice.LowBandwidthPolicy
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class V22EdgeCaseTest {
+
+    @Test
+    fun bloodBrowserBlocksRfc1918AndIpv6LocalWhileAllowingAuthDocs() {
+        // RFC 1918 172.16.0.0/12 must be blocked, 172.32.0.1 allowed
+        assertFalse(BloodBrowserMcpHelper.isSafePublicUrl("http://172.16.0.1"))
+        assertFalse(BloodBrowserMcpHelper.isSafePublicUrl("http://172.31.255.1"))
+        assertTrue(BloodBrowserMcpHelper.isSafePublicUrl("http://172.32.0.1"))
+
+        // IPv6 ULA and link-local must be blocked
+        assertFalse(BloodBrowserMcpHelper.isSafePublicUrl("http://[fc00::1]"))
+        assertFalse(BloodBrowserMcpHelper.isSafePublicUrl("http://[fd00::1]"))
+        assertFalse(BloodBrowserMcpHelper.isSafePublicUrl("http://[fe80::1]"))
+
+        // Public documentation discussing authentication must NOT be falsely blocked
+        assertTrue(BloodBrowserMcpHelper.isSafePublicUrl("https://kotlinlang.org/docs/authentication.html"))
+
+        // Explicit sensitive path segments must still be blocked
+        assertFalse(BloodBrowserMcpHelper.isSafePublicUrl("https://example.com/login"))
+        assertFalse(BloodBrowserMcpHelper.isSafePublicUrl("https://example.com/checkout"))
+        assertFalse(BloodBrowserMcpHelper.isSafePublicUrl("https://example.com/pay/order"))
+    }
+
+    @Test
+    fun localModelRegistryHandlesNonExistentHomeAndZeroFreeSpace() {
+        val parent = kotlin.io.path.createTempDirectory("antipro-v22-edge").toFile()
+        try {
+            val missingHome = File(parent, "does-not-exist-yet")
+            // Parent exists and has space, so models should be MISSING, not falsely LOW_STORAGE
+            val states = LocalModelRegistry.inspectAll(missingHome)
+            assertEquals(5, states.size)
+            assertTrue(states.all { it.status == LocalModelRegistry.Status.MISSING })
+
+            // Explicit unknown/zero free space must return MISSING, not LOW_STORAGE
+            val zeroStates = LocalModelRegistry.inspectAll(missingHome, freeSpaceMb = 0L)
+            assertTrue(zeroStates.all { it.status == LocalModelRegistry.Status.MISSING })
+        } finally {
+            parent.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun lowBandwidthBackoffNeverOverflows() {
+        val result = LowBandwidthPolicy.backoffDelayMs(
+            attempt = 10,
+            baseMs = Long.MAX_VALUE / 4,
+            maxMs = 15_000L
+        )
+        assertEquals(15_000L, result)
+
+        val extremeAttempt = LowBandwidthPolicy.backoffDelayMs(
+            attempt = 100,
+            baseMs = 1_000L,
+            maxMs = 15_000L
+        )
+        assertEquals(15_000L, extremeAttempt)
+        assertEquals(0L, LowBandwidthPolicy.backoffDelayMs(attempt = 3, baseMs = 1_000L, maxMs = 0L))
+    }
+
+    @Test
+    fun propertyCrmFormatInrClampsNegativeAmountsToZero() {
+        assertEquals("₹0", PropertyCrmStore.formatInr(-500L))
+        assertEquals("₹0", PropertyCrmStore.formatInr(Long.MIN_VALUE))
+        assertEquals("₹0", PropertyCrmStore.formatInr(0L))
+    }
+
+    @Test
+    fun compactToolDispatcherParsesDurationAndTranscriptForVideoVerify() {
+        val (ok, report) = CompactToolDispatcher.dispatchLocal(
+            "video_verify",
+            "10.0|word one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen"
+        )
+        assertTrue(ok)
+        assertTrue("Expected PASS report, got: $report", report.startsWith("PASS"))
+        assertTrue("Expected 16 words in report, got: $report", report.contains("16 words"))
+
+        // Too slow when parsed duration is 60s for 16 words (~16 WPM)
+        val (okSlow, slowReport) = CompactToolDispatcher.dispatchLocal(
+            "video_verify",
+            "60.0|word one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen"
+        )
+        assertTrue(okSlow)
+        assertTrue("Expected FAIL report for slow pace, got: $slowReport", slowReport.startsWith("FAIL"))
+    }
+}

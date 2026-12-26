@@ -95,11 +95,14 @@ object PropertyCrmStore {
         }
     }
 
-    fun formatInr(amount: Long): String = when {
-        amount >= 10_000_000L -> String.format("₹%.2f Cr", amount / 10_000_000.0)
-        amount >= 100_000L -> String.format("₹%.2f L", amount / 100_000.0)
-        amount >= 1_000L -> String.format("₹%.1f K", amount / 1_000.0)
-        else -> "₹$amount"
+    fun formatInr(amount: Long): String {
+        val safe = amount.coerceAtLeast(0L)
+        return when {
+            safe >= 10_000_000L -> String.format("₹%.2f Cr", safe / 10_000_000.0)
+            safe >= 100_000L -> String.format("₹%.2f L", safe / 100_000.0)
+            safe >= 1_000L -> String.format("₹%.1f K", safe / 1_000.0)
+            else -> "₹$safe"
+        }
     }
 
     fun summaryLine(): String = synchronized(lock) {
