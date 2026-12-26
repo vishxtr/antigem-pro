@@ -62,6 +62,100 @@ object ToolOutputTrimmer {
         }
     }
 
+    private val _totalSavedBytes = java.util.concurrent.atomic.AtomicLong(0L)
+    private val _commandsCompressed = java.util.concurrent.atomic.AtomicLong(0L)
+
+    fun totalSavedBytes(): Long = _totalSavedBytes.get()
+    fun commandsCompressed(): Long = _commandsCompressed.get()
+    fun estimatedTokensSaved(): Long = _totalSavedBytes.get() / 4L
+    fun resetSavingsStats() {
+        _totalSavedBytes.set(0L)
+        _commandsCompressed.set(0L)
+    }
+
+    /**
+     * RTK-style command-aware CLI output compressor. Uses Rust `libantipro_core.so` when loaded
+     * and falls back to a mirror pure-Kotlin implementation for JVM tests.
+     */
+    fun compressCommandOutput(command: String, raw: String, maxChars: Int = 16_000): String {
+        if (raw.isBlank()) return ""
+        val result = AntiproRustCore.compressCommandOutputOrNull(command, raw, maxChars)
+            ?: compressCommandOutputKotlin(command, raw, maxChars)
+        val saved = (raw.length - result.length).coerceAtLeast(0).toLong()
+        if (saved > 0L) {
+            _totalSavedBytes.addAndGet(saved)
+            _commandsCompressed.incrementAndGet()
+        }
+        return result
+    }
+
+    fun compressCommandOutputKotlin(command: String, raw: String, maxChars: Int = 16_000): String {
+        if (raw.isBlank()) return ""
+        val limit = maxChars.coerceAtLeast(256)
+        val cmd = command.trim().lowercase()
+        val out = when {
+            cmd.startsWith("git status") -> raw.lineSequence()
+                .map { it.trim() }
+                .filter {
+                    it.isNotEmpty() &&
+                        !it.startsWith("(use \"git ") &&
+                        !it.startsWith("no changes added to commit") &&
+                        !it.startsWith("Changes ") &&
+                        !it.startsWith("Untracked files:") &&
+                        !it.startsWith("Your branch is")
+                }
+                .take(80)
+                .joinToString("\n")
+                .ifBlank { "clean" }
+
+            cmd.startsWith("grep ") || cmd == "grep" || cmd.startsWith("rg ") || cmd == "rg" -> {
+                val counts = HashMap<String, Int>()
+                var collapsed = 0
+                val kept = ArrayList<String>()
+                for (line in raw.lineSequence()) {
+                    val t = line.trimEnd()
+                    if (t.isEmpty()) continue
+                    val file = t.substringBefore(':')
+                    val n = counts.getOrDefault(file, 0)
+                    if (n < 4) {
+                        counts[file] = n + 1
+                        kept.add(t)
+                    } else {
+                        collapsed++
+                    }
+                }
+                buildString {
+                    kept.forEach { appendLine(it) }
+                    if (collapsed > 0) append("…[$collapsed extra match(es) collapsed]")
+                }.trimEnd()
+            }
+
+            cmd.contains("gradle") || cmd.startsWith("cargo ") || cmd.startsWith("npm ") ||
+                cmd.startsWith("pnpm ") || cmd.startsWith("pytest") || cmd.startsWith("tsc") -> {
+                val important = ArrayList<String>()
+                var dropped = 0
+                for (line in raw.lineSequence()) {
+                    val t = line.trim()
+                    if (t.isEmpty()) continue
+                    val low = t.lowercase()
+                    if (IMPORTANT_TOKENS.any { low.contains(it) } || low.contains("warning:") || low.contains("w: ")) {
+                        important.add(line.trimEnd())
+                    } else {
+                        dropped++
+                    }
+                }
+                if (important.isEmpty()) trimKotlin(raw, limit)
+                else buildString {
+                    appendLine("[rtk: kept ${important.size} signal line(s), dropped $dropped noise line(s)]")
+                    important.forEach { appendLine(it) }
+                }.trimEnd()
+            }
+
+            else -> raw
+        }
+        return if (out.length <= limit) out else trimKotlin(out, limit)
+    }
+
     fun scanAndRedactOutbound(input: String): String {
         if (input.isEmpty()) return ""
         AntiproRustCore.scanAndRedactOutboundOrNull(input)?.let { return it }

@@ -20,6 +20,7 @@ object AntiproRustCore {
     @JvmStatic private external fun nativeOutlineCode(content: String, maxSymbols: Int): String
     @JvmStatic private external fun nativeOutlineRepo(rootDir: String, filter: String, maxFiles: Int, maxSymbols: Int): String
     @JvmStatic private external fun nativeTrimToolOutput(raw: String, maxChars: Int): String
+    @JvmStatic private external fun nativeCompressCommandOutput(command: String, raw: String, maxChars: Int): String
     @JvmStatic private external fun nativeScanAndRedactOutbound(input: String): String
     @JvmStatic private external fun nativeBatchScoreMemory(query: String, linesTsv: String, maxResults: Int): String
 
@@ -46,6 +47,9 @@ object AntiproRustCore {
 
     fun trimToolOutputOrNull(raw: String, maxChars: Int = 24_000): String? =
         if (!loaded) null else runCatching { nativeTrimToolOutput(raw, maxChars) }.getOrNull()
+
+    fun compressCommandOutputOrNull(command: String, raw: String, maxChars: Int = 16_000): String? =
+        if (!loaded) null else runCatching { nativeCompressCommandOutput(command, raw, maxChars) }.getOrNull()
 
     fun scanAndRedactOutboundOrNull(input: String): String? =
         if (!loaded) null else runCatching { nativeScanAndRedactOutbound(input) }.getOrNull()

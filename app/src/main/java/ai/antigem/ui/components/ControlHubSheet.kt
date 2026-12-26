@@ -784,6 +784,17 @@ fun ControlHubSheet(
                                             color = if (health.storageLevel == ai.antigem.data.automation.DeviceHealthWatchdog.StorageLevel.CRITICAL)
                                                 MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                        val rtkTokens = ai.antigem.data.pro.ToolOutputTrimmer.estimatedTokensSaved()
+                                        val rtkCmds = ai.antigem.data.pro.ToolOutputTrimmer.commandsCompressed()
+                                        val geminiReady = remember {
+                                            !ai.antigem.data.pro.ProviderVault.findGeminiApiKey(context).isNullOrBlank()
+                                        }
+                                        Text(
+                                            "RTK saved: ~${rtkTokens} tok (${rtkCmds} cmds) · Voice: " +
+                                                if (geminiReady) "Gemini Live BYOK ready" else "AEC+ZCR adaptive",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
                                     }
                                     androidx.compose.material3.Button(
                                         colors = androidx.compose.material3.ButtonDefaults.buttonColors(

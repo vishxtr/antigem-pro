@@ -171,4 +171,23 @@ object ProviderVault {
         }
         "Synced ${arr.length()} provider(s) across opencode, claude, codex, and dsh (0600)."
     }
+
+    /** Returns a decrypted Gemini / Google AI Studio BYOK key if one is saved in the vault. */
+    fun findGeminiApiKey(context: Context): String? = synchronized(lock) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val arr = runCatching { JSONArray(prefs.getString(KEY_PROVIDERS, "[]")) }.getOrElse { return@synchronized null }
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id").lowercase()
+            val url = o.optString("base_url").lowercase()
+            val name = o.optString("name").lowercase()
+            if (id.contains("gemini") || id.contains("google") ||
+                name.contains("gemini") || url.contains("generativelanguage.googleapis.com")
+            ) {
+                val plain = KeystoreCrypto.decryptOrRaw(o.optString("api_key")).trim()
+                if (plain.isNotBlank()) return@synchronized plain
+            }
+        }
+        null
+    }
 }

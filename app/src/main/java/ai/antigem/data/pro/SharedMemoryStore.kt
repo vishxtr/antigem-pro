@@ -154,6 +154,44 @@ object SharedMemoryStore {
         }.trim()
     }
 
+    /**
+     * Token-efficient top-K retrieval snippet: always includes user rules + pinned facts,
+     * then fills remaining budget ONLY with memories relevant to [query] instead of linearly
+     * dumping the entire store into every prompt.
+     */
+    fun buildRelevantContextSnippet(
+        query: String,
+        scope: String? = null,
+        maxChars: Int = 1_200,
+        topK: Int = 5
+    ): String {
+        val rulesText = getRules().trim()
+        val relevant = if (query.isBlank()) {
+            search("", scope = scope, limit = topK)
+        } else {
+            val hits = search(query, scope = scope, limit = topK)
+            val pinned = synchronized(lock) {
+                itemsList.filter { it.pinned && (scope.isNullOrBlank() || it.scope == "global" || it.scope == scope) }
+            }
+            (pinned + hits).distinctBy { it.id }.take(topK)
+        }
+        return buildString {
+            if (rulesText.isNotBlank()) {
+                appendLine("### Shared User Rules")
+                appendLine(rulesText.take(maxChars / 2))
+            }
+            if (relevant.isNotEmpty()) {
+                if (isNotEmpty()) appendLine()
+                appendLine("### Relevant Memory (top-${relevant.size})")
+                for (m in relevant) {
+                    val line = "- ${if (m.pinned) "[PIN] " else ""}${m.key}: ${m.content.replace('\n', ' ').take(200)}"
+                    if (length + line.length + 1 > maxChars) break
+                    appendLine(line)
+                }
+            }
+        }.trim()
+    }
+
     fun getRules(): String = synchronized(lock) { _rules.value }
 
     fun setRules(text: String) = synchronized(lock) {

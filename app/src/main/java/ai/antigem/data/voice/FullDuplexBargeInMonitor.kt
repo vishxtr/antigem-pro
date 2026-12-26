@@ -78,7 +78,8 @@ class FullDuplexBargeInMonitor(
                     val n = runCatching { rec.read(buf, 0, buf.size) }.getOrDefault(-1)
                     if (n <= 0) continue
                     val rms = ContinuousMicSession.computeRms(buf, n)
-                    if (detector.onFrame(rms, System.currentTimeMillis())) {
+                    val zcr = computeZcr(buf, n)
+                    if (detector.onFrame(rms, System.currentTimeMillis(), zcr)) {
                         if (fired.compareAndSet(false, true)) {
                             running.set(false)
                             triggered = true
@@ -126,31 +127,53 @@ class FullDuplexBargeInMonitor(
     }
 
     /**
-     * Pure-Kotlin state machine so echo guard, consecutive-frame confirmation,
-     * and single-fire semantics are 100% unit-testable without Android hardware.
+     * Pure-Kotlin state machine so echo guard, adaptive noise floor, speech-band ZCR
+     * discrimination, consecutive-frame confirmation, and single-fire semantics are
+     * 100% unit-testable without Android hardware.
      */
     class BargeInDetector(
         private val thresholdRms: Double = DEFAULT_THRESHOLD_RMS,
         private val requiredSpeechFrames: Int = DEFAULT_REQUIRED_FRAMES,
-        private val echoGuardMs: Long = DEFAULT_ECHO_GUARD_MS
+        private val echoGuardMs: Long = DEFAULT_ECHO_GUARD_MS,
+        private val noiseFloorMultiplier: Double = DEFAULT_NOISE_MULTIPLIER
     ) {
         private var startedAtMs: Long = 0L
         private var consecutiveLoud: Int = 0
         private var triggered: Boolean = false
+        private var noiseFloorRms: Double = 0.0
+        private var floorSamples: Int = 0
+
+        fun currentNoiseFloorRms(): Double = noiseFloorRms
 
         fun reset(nowMs: Long) {
             startedAtMs = nowMs
             consecutiveLoud = 0
             triggered = false
+            noiseFloorRms = 0.0
+            floorSamples = 0
         }
 
-        fun onFrame(rms: Double, nowMs: Long): Boolean {
+        /**
+         * @param zcr Zero-crossing rate in `[0.0, 1.0]`. Pass `null` to skip ZCR gating
+         *            (preserves backward compatibility with RMS-only callers/tests).
+         */
+        fun onFrame(rms: Double, nowMs: Long, zcr: Double? = null): Boolean {
             if (triggered) return false
             if (nowMs - startedAtMs < echoGuardMs) {
                 consecutiveLoud = 0
                 return false
             }
-            if (rms >= thresholdRms) {
+
+            val dynamicThreshold = if (floorSamples >= 5) {
+                maxOf(thresholdRms, noiseFloorRms * noiseFloorMultiplier)
+            } else {
+                thresholdRms
+            }
+
+            val speechBandOk = zcr == null || zcr in MIN_SPEECH_ZCR..MAX_SPEECH_ZCR
+            val isSpeech = rms >= dynamicThreshold && speechBandOk
+
+            if (isSpeech) {
                 consecutiveLoud++
                 if (consecutiveLoud >= requiredSpeechFrames) {
                     triggered = true
@@ -158,9 +181,42 @@ class FullDuplexBargeInMonitor(
                 }
             } else {
                 consecutiveLoud = 0
+                // Slowly track ambient noise floor (fans/traffic/silence) on non-speech frames.
+                if (rms < dynamicThreshold * 0.85) {
+                    noiseFloorRms = if (floorSamples == 0) rms else (noiseFloorRms * 0.90) + (rms * 0.10)
+                    floorSamples++
+                }
             }
             return false
         }
+    }
+
+    /**
+     * Lightweight pause/end-of-turn detector. Uses a slightly longer silence window
+     * when the partial transcript ends mid-thought (trailing comma, conjunction, ellipsis)
+     * so thinking pauses don't prematurely cut off the user.
+     */
+    class TurnEndDetector(
+        private val baseSilenceMs: Long = 650L,
+        private val incompleteSilenceMs: Long = 1_350L
+    ) {
+        private val incompleteSuffixes = listOf(
+            ",", "...", "…", " and", " but", " or", " because", " so",
+            " aur", " lekin", " kyunki", " toh", " ki", " ya"
+        )
+
+        fun requiredSilenceMs(partialTranscript: String): Long {
+            val clean = partialTranscript.trim().lowercase()
+            if (clean.isEmpty()) return baseSilenceMs
+            return if (incompleteSuffixes.any { clean.endsWith(it) }) {
+                incompleteSilenceMs
+            } else {
+                baseSilenceMs
+            }
+        }
+
+        fun shouldFinalize(partialTranscript: String, silenceDurationMs: Long): Boolean =
+            silenceDurationMs >= requiredSilenceMs(partialTranscript)
     }
 
     companion object {
@@ -169,6 +225,24 @@ class FullDuplexBargeInMonitor(
         const val DEFAULT_THRESHOLD_RMS = 1150.0
         const val DEFAULT_REQUIRED_FRAMES = 7 // 7 * 20 ms = 140 ms sustained speech
         const val DEFAULT_ECHO_GUARD_MS = 350L
+        const val DEFAULT_NOISE_MULTIPLIER = 2.6
+        const val MIN_SPEECH_ZCR = 0.02
+        const val MAX_SPEECH_ZCR = 0.38
+
+        /** Zero-crossing rate in `[0.0, 1.0]` used to distinguish speech from steady hum or hiss. */
+        fun computeZcr(samples: ShortArray, count: Int): Double {
+            if (count <= 1) return 0.0
+            var crossings = 0
+            var prevSign = samples[0] >= 0
+            for (i in 1 until count) {
+                val curSign = samples[i] >= 0
+                if (curSign != prevSign) {
+                    crossings++
+                    prevSign = curSign
+                }
+            }
+            return crossings.toDouble() / (count - 1).toDouble()
+        }
 
         /** Global toggle (default ON) for full-duplex continuous talk barge-in. */
         @Volatile var enabled: Boolean = true

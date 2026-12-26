@@ -152,7 +152,7 @@ fn is_important_line(line: &str) -> bool {
 /// Raw C ABI entrypoints (easy to verify on host & call from JNI bridge).
 #[no_mangle]
 pub extern "C" fn antipro_version_c() -> *const c_char {
-    static VER: &[u8] = b"antipro_core 0.2.0 (rust)\0";
+    static VER: &[u8] = b"antipro_core 0.3.0 (rust)\0";
     VER.as_ptr() as *const c_char
 }
 
@@ -197,7 +197,7 @@ pub unsafe extern "C" fn Java_ai_antigem_data_pro_AntiproRustCore_nativeVersion(
     env: *mut JNIEnv,
     _class: *mut c_void,
 ) -> *mut c_void {
-    string_to_jstring(env, "antipro_core 0.2.0 (rust/arm64-v8a/16kb)")
+    string_to_jstring(env, "antipro_core 0.3.0 (rust/arm64-v8a/16kb)")
 }
 
 #[no_mangle]
@@ -681,6 +681,241 @@ pub unsafe extern "C" fn Java_ai_antigem_data_pro_AntiproRustCore_nativeScanAndR
     string_to_jstring(env, &res)
 }
 
+/// RTK-style command-aware CLI output compressor.
+/// Strips repetitive noise, boilerplate hints, and progress bars for common dev commands
+/// (`git status`, `git diff`, `git log`, `grep`/`rg`, `gradle`/`cargo`/`npm`/`pytest`, `ls`/`find`)
+/// while preserving actionable errors, warnings, and summaries.
+pub fn compress_command_output(command: &str, raw: &str, max_chars: usize) -> String {
+    if raw.trim().is_empty() {
+        return String::new();
+    }
+    let limit = max_chars.max(256);
+    let cmd = command.trim().to_ascii_lowercase();
+
+    let compressed = if cmd.starts_with("git status") {
+        compress_git_status(raw)
+    } else if cmd.starts_with("git diff") {
+        compress_git_diff(raw, limit)
+    } else if cmd.starts_with("git log") {
+        compress_git_log(raw, 30)
+    } else if cmd.starts_with("grep ")
+        || cmd == "grep"
+        || cmd.starts_with("rg ")
+        || cmd == "rg"
+    {
+        compress_grep(raw, 4)
+    } else if cmd.starts_with("ls ")
+        || cmd == "ls"
+        || cmd.starts_with("find ")
+    {
+        compress_listing(raw, 60)
+    } else if cmd.contains("gradle")
+        || cmd.starts_with("cargo ")
+        || cmd.starts_with("npm ")
+        || cmd.starts_with("pnpm ")
+        || cmd.starts_with("pytest")
+        || cmd.starts_with("tsc")
+    {
+        compress_build_output(raw, limit)
+    } else {
+        raw.to_string()
+    };
+
+    if compressed.len() <= limit {
+        compressed
+    } else {
+        trim_tool_output(&compressed, limit)
+    }
+}
+
+fn compress_git_status(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len().min(1024));
+    let mut count = 0usize;
+    for line in raw.lines() {
+        let t = line.trim();
+        if t.is_empty()
+            || t.starts_with("(use \"git ")
+            || t.starts_with("no changes added to commit")
+            || t.starts_with("Changes ")
+            || t.starts_with("Untracked files:")
+            || t.starts_with("Your branch is")
+        {
+            continue;
+        }
+        if count >= 80 {
+            out.push_str("…[more status lines omitted]\n");
+            break;
+        }
+        out.push_str(t);
+        out.push('\n');
+        count += 1;
+    }
+    if out.is_empty() {
+        "clean".to_string()
+    } else {
+        out.trim_end().to_string()
+    }
+}
+
+fn compress_git_diff(raw: &str, max_chars: usize) -> String {
+    let mut out = String::with_capacity(raw.len().min(max_chars));
+    let mut hunk_lines = 0usize;
+    let mut omitted = 0usize;
+    for line in raw.lines() {
+        let is_header = line.starts_with("diff --git ")
+            || line.starts_with("+++ ")
+            || line.starts_with("--- ")
+            || line.starts_with("@@ ")
+            || line.starts_with("Binary files ");
+        if is_header {
+            hunk_lines = 0;
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+        if line.starts_with('+') || line.starts_with('-') {
+            if hunk_lines < 40 {
+                out.push_str(line);
+                out.push('\n');
+                hunk_lines += 1;
+            } else {
+                omitted += 1;
+            }
+        }
+        if out.len() >= max_chars {
+            omitted += 1;
+            break;
+        }
+    }
+    if omitted > 0 {
+        out.push_str(&format!("…[{} diff line(s) compressed]\n", omitted));
+    }
+    out.trim_end().to_string()
+}
+
+fn compress_git_log(raw: &str, max_entries: usize) -> String {
+    let mut out = String::with_capacity(raw.len().min(2048));
+    let mut entries = 0usize;
+    for line in raw.lines() {
+        let t = line.trim();
+        if t.is_empty() {
+            continue;
+        }
+        if entries >= max_entries {
+            out.push_str("…[older commits omitted]\n");
+            break;
+        }
+        out.push_str(t);
+        out.push('\n');
+        entries += 1;
+    }
+    out.trim_end().to_string()
+}
+
+fn compress_grep(raw: &str, max_per_file: usize) -> String {
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    let mut suppressed: HashMap<&str, usize> = HashMap::new();
+    let mut out = String::with_capacity(raw.len().min(4096));
+    for line in raw.lines() {
+        let t = line.trim_end();
+        if t.is_empty() {
+            continue;
+        }
+        let file = t.split_once(':').map(|(f, _)| f).unwrap_or(t);
+        let entry = counts.entry(file).or_insert(0);
+        if *entry < max_per_file {
+            *entry += 1;
+            out.push_str(t);
+            out.push('\n');
+        } else {
+            *suppressed.entry(file).or_insert(0) += 1;
+        }
+    }
+    if !suppressed.is_empty() {
+        let total_sup: usize = suppressed.values().sum();
+        out.push_str(&format!(
+            "…[{} extra match(es) collapsed across {} file(s)]\n",
+            total_sup,
+            suppressed.len()
+        ));
+    }
+    out.trim_end().to_string()
+}
+
+fn compress_listing(raw: &str, max_lines: usize) -> String {
+    let lines: Vec<&str> = raw.lines().filter(|l| !l.trim().is_empty()).collect();
+    if lines.len() <= max_lines {
+        return lines.join("\n");
+    }
+    let mut out = String::with_capacity(2048);
+    for l in &lines[..max_lines] {
+        out.push_str(l);
+        out.push('\n');
+    }
+    out.push_str(&format!("…[{} more entries omitted]", lines.len() - max_lines));
+    out
+}
+
+fn compress_build_output(raw: &str, max_chars: usize) -> String {
+    let mut important: Vec<&str> = Vec::new();
+    let mut skipped = 0usize;
+    let all_lines: Vec<&str> = raw.lines().collect();
+    for line in &all_lines {
+        let t = line.trim();
+        if t.is_empty() {
+            continue;
+        }
+        let low = t.to_ascii_lowercase();
+        let is_noise = low.starts_with("downloading ")
+            || low.starts_with("downloaded ")
+            || low.starts_with("> task ")
+            || low.starts_with("compiling ")
+            || low.starts_with("checking ")
+            || low.contains("up-to-date")
+            || low.contains("from-cache");
+        if is_important_line(t) || low.contains("warning:") || low.contains("w: ") {
+            important.push(line.trim_end());
+        } else if is_noise {
+            skipped += 1;
+        } else if important.len() < 120 {
+            skipped += 1;
+        }
+    }
+    if important.is_empty() {
+        return trim_tool_output(raw, max_chars);
+    }
+    let mut out = String::with_capacity(max_chars.min(4096));
+    out.push_str(&format!(
+        "[rtk: kept {} signal line(s), dropped {} noise line(s)]\n",
+        important.len(),
+        skipped
+    ));
+    for l in important {
+        if out.len() + l.len() + 1 > max_chars {
+            out.push_str("…[capped]\n");
+            break;
+        }
+        out.push_str(l);
+        out.push('\n');
+    }
+    out.trim_end().to_string()
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_ai_antigem_data_pro_AntiproRustCore_nativeCompressCommandOutput(
+    env: *mut JNIEnv,
+    _class: *mut c_void,
+    command: *mut c_void,
+    raw: *mut c_void,
+    max_chars: c_int,
+) -> *mut c_void {
+    let cmd = jstring_to_string(env, command);
+    let r = jstring_to_string(env, raw);
+    let max = if max_chars <= 0 { 16_000 } else { max_chars as usize };
+    let res = compress_command_output(&cmd, &r, max);
+    string_to_jstring(env, &res)
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn Java_ai_antigem_data_pro_AntiproRustCore_nativeBatchScoreMemory(
     env: *mut JNIEnv,
@@ -785,6 +1020,38 @@ mod tests {
         let first_line = res.lines().next().unwrap_or("");
         assert!(first_line.starts_with("m2\t"));
         assert_eq!(res.lines().count(), 2);
+    }
+
+    #[test]
+    fn rtk_compresses_git_status_and_strips_hints() {
+        let raw = "On branch main\nYour branch is up to date with 'origin/main'.\nChanges not staged for commit:\n  (use \"git add <file>...\" to update what will be committed)\n\tmodified:   app/src/Main.kt\nno changes added to commit\n";
+        let out = compress_command_output("git status", raw, 1000);
+        assert!(out.contains("modified:   app/src/Main.kt"));
+        assert!(!out.contains("use \"git add"));
+        assert!(!out.contains("Your branch is"));
+    }
+
+    #[test]
+    fn rtk_compresses_gradle_build_preserving_error() {
+        let raw = "> Task :app:preBuild UP-TO-DATE\n> Task :app:compileDebugKotlin\nDownloading https://repo.example/a.jar\ne: Foo.kt:9 Unresolved reference bar\nBUILD FAILED in 4s\n";
+        let out = compress_command_output("./gradlew assembleDebug", raw, 1000);
+        assert!(out.contains("Unresolved reference bar"));
+        assert!(out.contains("BUILD FAILED"));
+        assert!(!out.contains("Downloading"));
+        assert!(out.contains("[rtk:"));
+    }
+
+    #[test]
+    fn rtk_collapses_grep_matches_per_file() {
+        let mut raw = String::new();
+        for i in 1..=10 {
+            raw.push_str(&format!("src/a.kt:{}: val x = {}\n", i, i));
+        }
+        let out = compress_command_output("rg val", &raw, 1000);
+        assert!(out.contains("src/a.kt:1:"));
+        assert!(out.contains("src/a.kt:4:"));
+        assert!(!out.contains("src/a.kt:9:"));
+        assert!(out.contains("6 extra match(es) collapsed"));
     }
 }
 
