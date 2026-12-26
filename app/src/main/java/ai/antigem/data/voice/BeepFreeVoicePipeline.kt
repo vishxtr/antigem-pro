@@ -80,7 +80,7 @@ class BeepFreeVoicePipeline(
             } else if (inSpeech) {
                 // Keep short trailing silence for natural word endings.
                 appendLittleEndian(samples, count)
-                val silenceFor = nowMs - lastSpeechMs
+                val silenceFor = (nowMs - lastSpeechMs).coerceAtLeast(0L)
                 if (silenceFor >= endSilenceMs || buffer.size() / 2 >= maxUtteranceSamples) {
                     return finalizeIfLongEnough()
                 }

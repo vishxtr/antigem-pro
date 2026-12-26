@@ -159,7 +159,7 @@ class FullDuplexBargeInMonitor(
          */
         fun onFrame(rms: Double, nowMs: Long, zcr: Double? = null): Boolean {
             if (triggered) return false
-            if (nowMs - startedAtMs < echoGuardMs) {
+            if ((nowMs - startedAtMs).coerceAtLeast(0L) < echoGuardMs) {
                 consecutiveLoud = 0
                 return false
             }
@@ -228,20 +228,27 @@ class FullDuplexBargeInMonitor(
         const val DEFAULT_NOISE_MULTIPLIER = 2.6
         const val MIN_SPEECH_ZCR = 0.02
         const val MAX_SPEECH_ZCR = 0.38
+        private const val ZCR_DEADZONE = 4
 
-        /** Zero-crossing rate in `[0.0, 1.0]` used to distinguish speech from steady hum or hiss. */
+        /** Zero-crossing rate in `[0.0, 1.0]` with ±4 hysteresis deadzone to reject DC-offset noise. */
         fun computeZcr(samples: ShortArray, count: Int): Double {
             if (count <= 1) return 0.0
+            val limit = count.coerceAtMost(samples.size)
             var crossings = 0
-            var prevSign = samples[0] >= 0
-            for (i in 1 until count) {
-                val curSign = samples[i] >= 0
-                if (curSign != prevSign) {
-                    crossings++
-                    prevSign = curSign
+            var prevSign = 0 // -1 negative, 0 inside deadzone, +1 positive
+            for (i in 0 until limit) {
+                val s = samples[i].toInt()
+                val curSign = when {
+                    s > ZCR_DEADZONE -> 1
+                    s < -ZCR_DEADZONE -> -1
+                    else -> prevSign
                 }
+                if (prevSign != 0 && curSign != prevSign) {
+                    crossings++
+                }
+                prevSign = curSign
             }
-            return crossings.toDouble() / (count - 1).toDouble()
+            return crossings.toDouble() / (limit - 1).toDouble()
         }
 
         /** Global toggle (default ON) for full-duplex continuous talk barge-in. */

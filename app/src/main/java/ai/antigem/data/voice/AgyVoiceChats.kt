@@ -49,7 +49,12 @@ object AgyVoiceChats {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val json = Json { ignoreUnknownKeys = true }
     private val client: OkHttpClient by lazy {
-        OkHttpClient.Builder().proxySelector(ai.antigem.data.remote.core.LocalDirectProxySelector).connectTimeout(6, TimeUnit.SECONDS).callTimeout(12, TimeUnit.SECONDS).build()
+        OkHttpClient.Builder()
+            .proxySelector(ai.antigem.data.remote.core.LocalDirectProxySelector)
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .callTimeout(45, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
     }
 
     private val _chats = MutableStateFlow<Map<String, List<VoiceChatRecord>>>(emptyMap())

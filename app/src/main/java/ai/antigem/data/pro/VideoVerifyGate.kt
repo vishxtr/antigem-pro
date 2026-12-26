@@ -41,7 +41,8 @@ object VideoVerifyGate {
         } else {
             if (wpm in 1..69) issues.add("pace too slow ($wpm WPM)")
             if (wpm > 220) issues.add("pace too fast ($wpm WPM)")
-            val silenceRatio = (silenceSeconds / durationSeconds).coerceIn(0.0, 1.0)
+            val safeSilence = silenceSeconds.coerceIn(0.0, durationSeconds)
+            val silenceRatio = (safeSilence / durationSeconds).coerceIn(0.0, 1.0)
             if (silenceRatio > 0.35) issues.add("high silence ratio (${(silenceRatio * 100).toInt()}%)")
         }
 

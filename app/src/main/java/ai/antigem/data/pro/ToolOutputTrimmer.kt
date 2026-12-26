@@ -91,7 +91,9 @@ object ToolOutputTrimmer {
         if (raw.isBlank()) return ""
         val result = AntiproRustCore.compressCommandOutputOrNull(command, raw, maxChars)
             ?: compressCommandOutputKotlin(command, raw, maxChars)
-        val saved = (raw.length - result.length).coerceAtLeast(0).toLong()
+        val rawBytes = raw.toByteArray(Charsets.UTF_8).size.toLong()
+        val resultBytes = result.toByteArray(Charsets.UTF_8).size.toLong()
+        val saved = (rawBytes - resultBytes).coerceAtLeast(0L)
         if (saved > 0L) {
             val total = _totalSavedBytes.addAndGet(saved)
             val count = _commandsCompressed.incrementAndGet()

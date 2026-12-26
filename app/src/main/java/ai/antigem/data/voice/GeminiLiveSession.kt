@@ -39,16 +39,28 @@ class GeminiLiveSession(
     }
 
     private val mic = ContinuousMicSession(context, sampleRateHz = 16_000)
+    private val batcher = LowBandwidthPolicy.PcmFrameBatcher(
+        sampleRateHz = 16_000,
+        batchDurationMs = LowBandwidthPolicy.Profile.SLOW_MOBILE.audioBatchMs
+    )
     private val client = OkHttpClient.Builder()
+        .connectTimeout(LowBandwidthPolicy.DEFAULT_CONNECT_TIMEOUT_SEC, TimeUnit.SECONDS)
+        .writeTimeout(LowBandwidthPolicy.DEFAULT_WRITE_TIMEOUT_SEC, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
-        .pingInterval(20, TimeUnit.SECONDS)
+        .pingInterval(LowBandwidthPolicy.DEFAULT_WS_PING_SEC, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .build()
 
     private val running = AtomicBoolean(false)
+    private val manualStop = AtomicBoolean(false)
     private val sendQueue = LinkedBlockingQueue<String>(MAX_SEND_QUEUE)
     private var ws: WebSocket? = null
     private var audioTrack: AudioTrack? = null
     private var senderThread: Thread? = null
+    @Volatile private var reconnectAttempt = 0
+    @Volatile private var cbCaption: (String) -> Unit = {}
+    @Volatile private var cbEvent: (ServerEvent) -> Unit = {}
+    @Volatile private var cbError: (String) -> Unit = {}
     @Volatile var lastResumptionHandle: String? = null
         private set
 
@@ -64,19 +76,38 @@ class GeminiLiveSession(
             return false
         }
         if (!running.compareAndSet(false, true)) return true
+        manualStop.set(false)
+        reconnectAttempt = 0
+        cbCaption = onCaption
+        cbEvent = onEvent
+        cbError = onError
+        batcher.reset()
+        initAudioTrack()
+        connectSocket(startMic = true)
+        return true
+    }
 
+    private fun connectSocket(startMic: Boolean) {
+        if (!running.get() || manualStop.get()) return
         val url = "$WS_ENDPOINT?key=$apiKey"
         val req = Request.Builder().url(url).build()
-        initAudioTrack()
 
         ws = client.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                reconnectAttempt = 0
                 webSocket.send(buildSetupJson(model, systemPrompt, lastResumptionHandle))
-                startSenderLoop(webSocket)
-                mic.start(preferSpeaker = true) { samples, count ->
-                    val pcmBytes = shortsToLittleEndianBytes(samples, count)
-                    val b64 = Base64.encodeToString(pcmBytes, Base64.NO_WRAP)
-                    enqueueFrame(buildAudioInputJson(b64))
+                if (senderThread == null || senderThread?.isAlive != true) {
+                    startSenderLoop(webSocket)
+                }
+                if (startMic && !mic.isRunning()) {
+                    mic.start(preferSpeaker = true) { samples, count ->
+                        val batch = batcher.append(samples, count)
+                        if (batch != null) {
+                            val pcmBytes = shortsToLittleEndianBytes(batch, batch.size)
+                            val b64 = Base64.encodeToString(pcmBytes, Base64.NO_WRAP)
+                            enqueueFrame(buildAudioInputJson(b64))
+                        }
+                    }
                 }
             }
 
@@ -84,26 +115,58 @@ class GeminiLiveSession(
                 for (ev in parseServerMessage(text)) {
                     when (ev) {
                         is ServerEvent.AudioPcm24k -> playPcm(ev.pcm)
-                        is ServerEvent.Caption -> onCaption(ev.text)
+                        is ServerEvent.Caption -> cbCaption(ev.text)
                         is ServerEvent.ResumptionHandle -> lastResumptionHandle = ev.handle
                         ServerEvent.Interrupted -> flushPlayback()
-                        is ServerEvent.GoAway -> onEvent(ev)
-                        ServerEvent.TurnComplete -> onEvent(ev)
+                        is ServerEvent.GoAway -> scheduleReconnect(silent = true)
+                        ServerEvent.TurnComplete -> Unit
                     }
-                    onEvent(ev)
+                    cbEvent(ev)
                 }
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                onError(t.message ?: "Gemini Live connection failed")
-                stop()
+                if (manualStop.get() || !running.get()) return
+                if (LowBandwidthPolicy.isRetryableException(t) && reconnectAttempt < MAX_RECONNECT_ATTEMPTS) {
+                    scheduleReconnect(silent = true)
+                } else {
+                    cbError(t.message ?: "Gemini Live connection failed")
+                    stop()
+                }
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                running.set(false)
+                if (manualStop.get()) {
+                    running.set(false)
+                } else if (running.get() && reconnectAttempt < MAX_RECONNECT_ATTEMPTS) {
+                    scheduleReconnect(silent = true)
+                } else {
+                    running.set(false)
+                }
             }
         })
-        return true
+    }
+
+    private fun scheduleReconnect(silent: Boolean) {
+        if (!running.get() || manualStop.get()) return
+        val attempt = reconnectAttempt++
+        if (attempt >= MAX_RECONNECT_ATTEMPTS) {
+            if (!silent) cbError("Connection lost after $MAX_RECONNECT_ATTEMPTS retries")
+            stop()
+            return
+        }
+        val delayMs = LowBandwidthPolicy.backoffDelayMs(attempt)
+        runCatching { ws?.cancel() }
+        ws = null
+        Thread({
+            runCatching { Thread.sleep(delayMs) }
+            if (running.get() && !manualStop.get()) {
+                connectSocket(startMic = false)
+            }
+        }, "antipro-live-reconnect").apply {
+            isDaemon = true
+            start()
+        }
     }
 
     private fun enqueueFrame(json: String) {
@@ -115,9 +178,10 @@ class GeminiLiveSession(
 
     private fun startSenderLoop(socket: WebSocket) {
         senderThread = Thread({
-            while (running.get()) {
+            while (running.get() && !manualStop.get()) {
                 val frame = runCatching { sendQueue.poll(200, TimeUnit.MILLISECONDS) }.getOrNull() ?: continue
-                runCatching { socket.send(frame) }
+                val activeWs = ws ?: socket
+                runCatching { activeWs.send(frame) }
             }
         }, "antipro-live-tx").apply {
             isDaemon = true
@@ -162,8 +226,10 @@ class GeminiLiveSession(
     }
 
     fun stop() {
+        manualStop.set(true)
         running.set(false)
         mic.stop()
+        batcher.reset()
         senderThread?.interrupt()
         senderThread = null
         sendQueue.clear()
@@ -178,7 +244,8 @@ class GeminiLiveSession(
         const val WS_ENDPOINT =
             "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
         const val DEFAULT_MODEL = "models/gemini-2.0-flash-exp"
-        private const val MAX_SEND_QUEUE = 24
+        private const val MAX_SEND_QUEUE = 24 // 24 * 160 ms batches = ~3.84 s of slow-network audio buffer
+        private const val MAX_RECONNECT_ATTEMPTS = 8
 
         private fun jsonEsc(s: String): String = buildString(s.length + 2) {
             append('"')
