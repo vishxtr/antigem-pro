@@ -25,9 +25,9 @@ class V22EcosystemTest {
             val low = LocalModelRegistry.inspectAll(home, freeSpaceMb = 100L)
             assertTrue(low.any { it.status == LocalModelRegistry.Status.LOW_STORAGE })
 
-            // Install silero_vad.onnx stub >= 1024 B
+            // Install silero_vad.onnx stub >= 1 MB (matches tightened partial-download guard)
             val vadFile = File(home, ".agents/models/silero_vad.onnx").apply { parentFile?.mkdirs() }
-            vadFile.writeBytes(ByteArray(2_048) { 7 })
+            vadFile.writeBytes(ByteArray(1_050_000) { 7 })
             val updated = LocalModelRegistry.inspectAll(home, freeSpaceMb = 10_000L)
             assertEquals(LocalModelRegistry.Status.READY, updated.first { it.spec.id == "silero_vad" }.status)
             assertTrue(LocalModelRegistry.summaryLine(home).contains("1/5 ready"))

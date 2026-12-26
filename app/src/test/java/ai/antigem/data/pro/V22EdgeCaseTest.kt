@@ -138,4 +138,32 @@ class V22EdgeCaseTest {
             home.deleteRecursively()
         }
     }
+
+    @Test
+    fun optionalAssetDownloaderAndEnsureDirsWork() {
+        assertTrue(OptionalAssetDownloader.isSafeDownloadUrl("https://github.com/snakers4/silero-vad/raw/master/src/silero_vad/data/silero_vad.onnx"))
+        assertFalse(OptionalAssetDownloader.isSafeDownloadUrl("http://example.com/file.bin"))
+        assertFalse(OptionalAssetDownloader.isSafeDownloadUrl("file:///etc/passwd"))
+        assertFalse(OptionalAssetDownloader.isSafeDownloadUrl(null))
+
+        val home = kotlin.io.path.createTempDirectory("antipro-v25-dl").toFile()
+        try {
+            LocalModelRegistry.ensureDirectories(home)
+            assertTrue(File(home, ".agents/models/bin").isDirectory)
+            assertTrue(File(home, ".agents/models/neutts").isDirectory)
+            assertTrue(File(home, ".agents/models/ocria").isDirectory)
+            assertTrue(File(home, ".agents/mcp").isDirectory)
+
+            // Test gzip extraction cleanly
+            val gz = File(home, "sample.gz")
+            java.util.zip.GZIPOutputStream(gz.outputStream()).use { it.write("hello-antipro".toByteArray()) }
+            val dest = File(home, "extracted.bin")
+            val n = OptionalAssetDownloader.gunzipToFile(gz, dest)
+            assertEquals("hello-antipro".length.toLong(), n)
+            assertEquals("hello-antipro", dest.readText())
+            assertFalse(File(home, "extracted.bin.tmp").exists())
+        } finally {
+            home.deleteRecursively()
+        }
+    }
 }

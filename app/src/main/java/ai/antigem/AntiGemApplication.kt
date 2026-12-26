@@ -183,6 +183,8 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
             runCatching { ai.antigem.data.pro.TurnCheckpointStore.init(proHome) }
             runCatching { ai.antigem.data.pro.PropertyCrmStore.init(proHome) }
             runCatching { ai.antigem.data.pro.SelfImproveQueue.init(proHome) }
+            runCatching { ai.antigem.data.pro.LocalModelRegistry.ensureDirectories(proHome) }
+            runCatching { ai.antigem.data.pro.BloodBrowserMcpHelper.ensureDefaultMcpConfig(proHome) }
             runCatching { ai.antigem.data.pro.DailyBriefingManager.schedulePeriodic(this) }
             runCatching { ai.antigem.data.automation.UiMacroStore.init(proHome) }
             runCatching { ai.antigem.data.jarvis.VoiceLexiconFixer.init(proHome) }

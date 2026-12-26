@@ -2,16 +2,16 @@
 
 **AntiGem Pro** is a high-speed, local-first, side-by-side fork of [AntiGem](https://github.com/antigem/antigem) featuring a **16 KB aligned Rust hot-path core (`libantipro_core.so` v0.3.0)**, **token-efficient multi-agent coordination**, **automatic quota failover**, **low-bandwidth zero-beep voice**, **outbound security/redaction**, and an **offline Pro Suite**.
 
-> **Latest Release:** [`v3.0.0-antipro.24`](https://github.com/vishxtr/antigem-pro/releases/tag/v3.0.0-antipro.24)
-> **Direct APK Download:** https://github.com/vishxtr/antigem-pro/raw/apk-releases/AntiGem-Pro-v3.0.0-antipro.24-arm64.apk
+> **Latest Release:** [`v3.0.0-antipro.25`](https://github.com/vishxtr/antigem-pro/releases/tag/v3.0.0-antipro.25)
+> **Direct APK Download:** https://github.com/vishxtr/antigem-pro/raw/apk-releases/AntiGem-Pro-v3.0.0-antipro.25-arm64.apk
 
 ---
 
 ## Install & Upgrade Safety
 - **Package ID:** `ai.antipro` (installs **side-by-side** alongside official `ai.antigem` and `rs.antigem` — never overwrites them)
 - **Target ABI:** `arm64-v8a` (optimized for Android 15 devices such as Moto G54 5G)
-- **APK Size:** `99,709,857` bytes (`95.09 MB`)
-- **APK SHA-256:** `159d5bef7835f145f77571904fa727789b7a97ab204ca17819a95c053795fb85`
+- **APK Size:** `99,717,905` bytes (`95.10 MB`)
+- **APK SHA-256:** `556902c7e5f244e17875a826ed12cda1ad6248c71d350ebacf4a08724dfba08f`
 - **Signing Cert SHA-256:** `2cb5dbe0134c99bfe94731e341eef29018a5f352696f04462ac8fced5cd7de78` (consistent across all `ai.antipro` builds — **updates in-place with zero data loss**)
 
 ---
@@ -70,14 +70,20 @@
 
 ---
 
-## Verification Evidence (`v3.0.0-antipro.24`)
+## Verification Evidence (`v3.0.0-antipro.25`)
 | Check | Result |
 |---|---|
-| Kotlin Unit Tests (`:app:testDebugUnitTest` Pro + IPC + Voice + Automation + `TermuxRelocationTest`) | **`86/86` passed** across **`25` suites** (`0` failures, `0` errors) |
+| Kotlin Unit Tests (`:app:testDebugUnitTest` Pro + IPC + Voice + Automation + `TermuxRelocationTest`) | **`87/87` passed** across **`25` suites** (`0` failures, `0` errors) |
 | Rust Core (`cargo test` in `rust/antipro_core`) | **`12/12` passed** (`0` failures) |
 | `apksigner verify` | `Verifies` (V2 `true`), cert SHA-256 `2cb5dbe0134c99bfe94731e341eef29018a5f352696f04462ac8fced5cd7de78` |
 | `zipalign -c 4` | **`OK`** |
 | Inside-APK `libantipro_core.so` ELF `LOAD` | All 4 segments **`0x4000` (16 KB aligned)** |
+
+### New in `v3.0.0-antipro.25` (Dedicated `Tools` Tab + Auto Setup & Verified Downloads)
+- **Expanded `ControlHubSheet` to 4 tabs:** `Agents` · `Memory` · `Safety` · **`Tools` (`टूल्स`)**, with Quick Dock **`More/और`** mapped directly to `Tools`.
+- **`OptionalAssetDownloader`:** HTTPS-only, storage-guarded, atomic `.tmp` rename, `.gz` extraction, live `StateFlow` progress for verified public ungated assets (`Silero VAD 2.1 MB ONNX` + `Blood Browser v0.1.2 12.5 MB .gz Linux arm64`). Gated/manual models are honestly labeled `Gated` / `Manual`.
+- **First-launch auto-setup:** `AntiGemApplication` automatically creates `~/.agents/models/{bin,neutts,ocria}` and `~/.agents/mcp`, and auto-registers `blood-browser.json` whenever installed.
+- **Always-visible `ProviderVaultPresets`:** Tapping **`Use`** in `Tools` jumps straight to `Agents` with `+ Provider` opened and pre-filled.
 
 ### New in `v3.0.0-antipro.24` (1-Tap UI Controls)
 - **1-tap `ProviderVaultPresets` chips** in `Control Hub → + Provider` to auto-fill ID, Base URL, and model (`Groq Whisper STT`, `Gemini Live`, `DeepSeek Flash`, `Kimi`, `OpenRouter`).

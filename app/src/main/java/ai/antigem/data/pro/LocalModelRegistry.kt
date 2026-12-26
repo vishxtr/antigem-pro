@@ -21,7 +21,11 @@ object LocalModelRegistry {
         val approxSizeMb: Int,
         val minBytes: Long,
         val recommendedThreads: Int,
-        val note: String
+        val note: String,
+        val downloadUrl: String? = null,
+        val isGzip: Boolean = false,
+        val isGated: Boolean = false,
+        val executable: Boolean = false
     )
 
     data class ModelState(
@@ -36,9 +40,10 @@ object LocalModelRegistry {
             label = "Silero VAD (ONNX)",
             relativePath = "silero_vad.onnx",
             approxSizeMb = 2,
-            minBytes = 1_024L,
+            minBytes = 1_000_000L,
             recommendedThreads = 1,
-            note = "Neural speech barge-in (fallback: Adaptive Floor + ZCR DSP)"
+            note = "Neural speech barge-in (fallback: Adaptive Floor + ZCR DSP)",
+            downloadUrl = "https://github.com/snakers4/silero-vad/raw/master/src/silero_vad/data/silero_vad.onnx"
         ),
         ModelSpec(
             id = "wake_word",
@@ -47,7 +52,7 @@ object LocalModelRegistry {
             approxSizeMb = 4,
             minBytes = 1_024L,
             recommendedThreads = 1,
-            note = "Offline keyword spotting"
+            note = "Offline keyword spotting (bring your custom ONNX model)"
         ),
         ModelSpec(
             id = "neutts_mini_1",
@@ -56,7 +61,8 @@ object LocalModelRegistry {
             approxSizeMb = 81,
             minBytes = 10_000_000L,
             recommendedThreads = 2,
-            note = "Offline EN CPU TTS (~48ms first word, word timestamps; no Hindi yet)"
+            note = "Offline EN CPU TTS (~48ms first word; gated HF license, no Hindi yet)",
+            isGated = true
         ),
         ModelSpec(
             id = "ocria_nano_15",
@@ -65,18 +71,31 @@ object LocalModelRegistry {
             approxSizeMb = 55,
             minBytes = 5_000_000L,
             recommendedThreads = 2,
-            note = "Offline CPU PDF/document OCR for Property CRM & bills"
+            note = "Offline CPU PDF/document OCR for Property CRM & bills (manual install)"
         ),
         ModelSpec(
             id = "blood_browser",
             label = "Blood Browser (arm64)",
             relativePath = "bin/blood-browser",
-            approxSizeMb = 26,
+            approxSizeMb = 13,
             minBytes = 5_000_000L,
             recommendedThreads = 2,
-            note = "Read-only public web Markdown MCP (keep off logins/banking)"
+            note = "Read-only public web Markdown MCP (no logins/banking; Linux arm64)",
+            downloadUrl = "https://github.com/context-dot-dev/blood-browser/releases/download/v0.1.2/blood-browser-linux-arm64.gz",
+            isGzip = true,
+            executable = true
         )
     )
+
+    /** Ensures `~/.agents/models/{bin,neutts,ocria}` and `~/.agents/mcp` exist on first launch. */
+    fun ensureDirectories(homeDir: File) {
+        runCatching {
+            File(homeDir, ".agents/models/bin").mkdirs()
+            File(homeDir, ".agents/models/neutts").mkdirs()
+            File(homeDir, ".agents/models/ocria").mkdirs()
+            File(homeDir, ".agents/mcp").mkdirs()
+        }
+    }
 
     /** Safe default thread cap for Dimensity 7020 / 8-core mobile SoCs to prevent 120 Hz UI jitter. */
     fun recommendedMobileThreads(cpuCores: Int): Int = when {

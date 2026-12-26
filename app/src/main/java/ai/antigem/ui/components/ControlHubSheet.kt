@@ -96,7 +96,8 @@ fun ControlHubSheet(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
+    var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
+    var pendingPreset by remember { mutableStateOf<ai.antigem.data.pro.ProviderVaultPresets.Preset?>(null) }
 
     val fallbackOrder by QuotaWatcher.fallbackOrder.collectAsState()
     val autoSwitch by QuotaWatcher.autoSwitch.collectAsState()
@@ -150,7 +151,7 @@ fun ControlHubSheet(
                     Text("AntiGem Pro Hub", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     Text(
                         text = sharedSession?.let { "Shared session: ${it.runs.size} linked run(s)" }
-                            ?: "Unified agents, memory, rules & token savings",
+                            ?: "Agents, memory, safety, downloads & tools",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -175,6 +176,7 @@ fun ControlHubSheet(
                         ai.antigem.data.pro.ProHindiLabels.DockTab.HOME -> selectedTab == 0
                         ai.antigem.data.pro.ProHindiLabels.DockTab.WORK -> selectedTab == 1
                         ai.antigem.data.pro.ProHindiLabels.DockTab.LIVE -> selectedTab == 2
+                        ai.antigem.data.pro.ProHindiLabels.DockTab.MORE -> selectedTab == 3
                         else -> false
                     }
                     Surface(
@@ -185,11 +187,7 @@ fun ControlHubSheet(
                                 ai.antigem.data.pro.ProHindiLabels.DockTab.CHAT -> onDismiss()
                                 ai.antigem.data.pro.ProHindiLabels.DockTab.LIVE -> selectedTab = 2
                                 ai.antigem.data.pro.ProHindiLabels.DockTab.WORK -> selectedTab = 1
-                                ai.antigem.data.pro.ProHindiLabels.DockTab.MORE -> {
-                                    selectedTab = 2
-                                    val brief = ai.antigem.data.pro.DailyBriefingManager.generateText()
-                                    Toast.makeText(context, brief.take(140), Toast.LENGTH_SHORT).show()
-                                }
+                                ai.antigem.data.pro.ProHindiLabels.DockTab.MORE -> selectedTab = 3
                             }
                         },
                         shape = RoundedCornerShape(10.dp),
@@ -208,9 +206,10 @@ fun ControlHubSheet(
                 }
             }
             PrimaryTabRow(selectedTabIndex = selectedTab) {
-                Tab(selected = selectedTab == 0, onClick = { focusManager.clearFocus(); selectedTab = 0 }, text = { Text(if (hindiOn) "एजेंट" else "Agents") })
-                Tab(selected = selectedTab == 1, onClick = { focusManager.clearFocus(); selectedTab = 1 }, text = { Text(if (hindiOn) "मेमोरी" else "Memory") })
-                Tab(selected = selectedTab == 2, onClick = { focusManager.clearFocus(); selectedTab = 2 }, text = { Text(if (hindiOn) "सुरक्षा" else "Safety") })
+                Tab(selected = selectedTab == 0, onClick = { focusManager.clearFocus(); selectedTab = 0 }, text = { Text(if (hindiOn) "एजेंट" else "Agents", maxLines = 1) })
+                Tab(selected = selectedTab == 1, onClick = { focusManager.clearFocus(); selectedTab = 1 }, text = { Text(if (hindiOn) "मेमोरी" else "Memory", maxLines = 1) })
+                Tab(selected = selectedTab == 2, onClick = { focusManager.clearFocus(); selectedTab = 2 }, text = { Text(if (hindiOn) "सुरक्षा" else "Safety", maxLines = 1) })
+                Tab(selected = selectedTab == 3, onClick = { focusManager.clearFocus(); selectedTab = 3 }, text = { Text(if (hindiOn) "टूल्स" else "Tools", maxLines = 1) })
             }
 
             Spacer(Modifier.height(12.dp))
@@ -501,6 +500,14 @@ fun ControlHubSheet(
                         var pId by remember { mutableStateOf("") }
                         var pUrl by remember { mutableStateOf("") }
                         var pModel by remember { mutableStateOf("") }
+                        androidx.compose.runtime.LaunchedEffect(pendingPreset) {
+                            val pr = pendingPreset ?: return@LaunchedEffect
+                            pId = pr.id
+                            pUrl = pr.baseUrl
+                            pModel = pr.model
+                            showAddProvider = true
+                            pendingPreset = null
+                        }
                         var pKey by remember { mutableStateOf("") }
                         Card(shape = RoundedCornerShape(12.dp)) {
                             Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
@@ -867,7 +874,7 @@ fun ControlHubSheet(
                     }
                 }
 
-                else -> LazyColumn(
+                2 -> LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(bottom = 24.dp),
                     modifier = Modifier.fillMaxWidth().weight(1f)
@@ -1333,6 +1340,198 @@ fun ControlHubSheet(
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                }
+
+                3 -> {
+                    val toolsHome = remember { ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context) }
+                    val dlStates by ai.antigem.data.pro.OptionalAssetDownloader.states.collectAsState()
+                    var modelRefresh by remember { mutableIntStateOf(0) }
+                    val modelStates = remember(modelRefresh, dlStates) {
+                        ai.antigem.data.pro.LocalModelRegistry.inspectAll(toolsHome)
+                    }
+                    val bloodInstalled = remember(modelRefresh, dlStates) {
+                        ai.antigem.data.pro.BloodBrowserMcpHelper.isBinaryInstalled(toolsHome)
+                    }
+                    val toolsClip = androidx.compose.ui.platform.LocalClipboardManager.current
+                    val anyDownloading = dlStates.values.any { it.phase == ai.antigem.data.pro.OptionalAssetDownloader.Phase.DOWNLOADING }
+
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                        modifier = Modifier.fillMaxWidth().weight(1f)
+                    ) {
+                        item {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        if (hindiOn) "ऑटो सेटअप और डाउनलोड" else "Auto Setup & Downloads",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        "Downloads verified public assets (Silero VAD 2.1 MB + Blood Browser 12.5 MB) and auto-registers Blood MCP. Gated/manual models stay optional.",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(
+                                            enabled = !anyDownloading,
+                                            onClick = {
+                                                scope.launch {
+                                                    val msg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                        ai.antigem.data.pro.OptionalAssetDownloader.downloadAllVerified(toolsHome)
+                                                    }
+                                                    modelRefresh++
+                                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                                }
+                                            }
+                                        ) {
+                                            Text(if (anyDownloading) "Downloading…" else "Setup All (Verified)", fontSize = 11.sp)
+                                        }
+                                        TextButton(onClick = {
+                                            val guide = ai.antigem.data.pro.LocalModelRegistry.installGuideText(toolsHome)
+                                            toolsClip.setText(androidx.compose.ui.text.AnnotatedString(guide))
+                                            Toast.makeText(context, "Copied model paths", Toast.LENGTH_SHORT).show()
+                                        }) {
+                                            Text("Copy Paths", fontSize = 11.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            val threads = ai.antigem.data.pro.LocalModelRegistry.recommendedMobileThreads(Runtime.getRuntime().availableProcessors())
+                            Text(
+                                "Models & Binaries (CPU cap: $threads thr · Moto G54 / 120 Hz tuned)",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+
+                        items(modelStates, key = { it.spec.id }) { m ->
+                            val dl = dlStates[m.spec.id]
+                            val isBusy = dl?.phase == ai.antigem.data.pro.OptionalAssetDownloader.Phase.DOWNLOADING
+                            val statusText = when {
+                                isBusy -> "DL ${dl?.percent ?: 0}%"
+                                dl?.phase == ai.antigem.data.pro.OptionalAssetDownloader.Phase.FAILED -> "FAILED"
+                                else -> m.status.name
+                            }
+                            Card(shape = RoundedCornerShape(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("${m.spec.label} (~${m.spec.approxSizeMb} MB)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(m.spec.note, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (!dl?.message.isNullOrBlank() && dl?.phase != ai.antigem.data.pro.OptionalAssetDownloader.Phase.IDLE) {
+                                            Text(dl!!.message, fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
+                                        }
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(
+                                            statusText,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (m.status == ai.antigem.data.pro.LocalModelRegistry.Status.READY)
+                                                MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        if (m.status != ai.antigem.data.pro.LocalModelRegistry.Status.READY && m.spec.downloadUrl != null) {
+                                            TextButton(
+                                                enabled = !isBusy,
+                                                onClick = {
+                                                    scope.launch {
+                                                        val (_, msg) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                            ai.antigem.data.pro.OptionalAssetDownloader.downloadOne(toolsHome, m.spec)
+                                                        }
+                                                        modelRefresh++
+                                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                                    }
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                            ) {
+                                                Text(if (isBusy) "…" else "Download", fontSize = 10.sp)
+                                            }
+                                        } else if (m.status != ai.antigem.data.pro.LocalModelRegistry.Status.READY) {
+                                            Text(
+                                                if (m.spec.isGated) "Gated" else "Manual",
+                                                fontSize = 10.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            Card(shape = RoundedCornerShape(10.dp)) {
+                                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("Blood Browser MCP (Public Docs Only)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        ai.antigem.data.pro.BloodBrowserMcpHelper.statusLine(toolsHome) +
+                                            " · Banking, logins, LAN & localhost blocked.",
+                                        fontSize = 10.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        TextButton(onClick = {
+                                            val ok = ai.antigem.data.pro.BloodBrowserMcpHelper.ensureDefaultMcpConfig(toolsHome)
+                                            modelRefresh++
+                                            val msg = if (ok) "Registered blood-browser.json" else "Install Blood Browser first (Setup All)"
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                        }) {
+                                            Text(if (bloodInstalled) "Re-register MCP" else "Register MCP", fontSize = 11.sp)
+                                        }
+                                        TextButton(onClick = {
+                                            val binPath = ai.antigem.data.pro.BloodBrowserMcpHelper.defaultBinaryFile(toolsHome).absolutePath
+                                            val json = ai.antigem.data.pro.BloodBrowserMcpHelper.buildMcpConfigJson(binPath)
+                                            toolsClip.setText(androidx.compose.ui.text.AnnotatedString(json))
+                                            Toast.makeText(context, "Copied Blood MCP JSON", Toast.LENGTH_SHORT).show()
+                                        }) {
+                                            Text("Copy MCP JSON", fontSize = 11.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            Text(
+                                "Quick Provider Presets (1-tap fills + Provider)",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+
+                        items(ai.antigem.data.pro.ProviderVaultPresets.ALL, key = { it.id }) { preset ->
+                            Card(shape = RoundedCornerShape(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(preset.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("${preset.purpose} · ${preset.model}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    TextButton(onClick = {
+                                        pendingPreset = preset
+                                        selectedTab = 0
+                                        Toast.makeText(context, "Loaded ${preset.name} — paste API key & Save", Toast.LENGTH_SHORT).show()
+                                    }) {
+                                        Text("Use", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
