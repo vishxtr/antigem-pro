@@ -55,6 +55,11 @@ object UnixIpcServer {
                 // Lock socket permissions to owner only (0600)
                 runCatching { sockFile.setReadable(false, false); sockFile.setReadable(true, true) }
                 runCatching { sockFile.setWritable(false, false); sockFile.setWritable(true, true) }
+                // Auto-register Blood Browser MCP config if the optional arm64 binary is installed
+                runCatching {
+                    val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context)
+                    ai.antigem.data.pro.BloodBrowserMcpHelper.ensureDefaultMcpConfig(home)
+                }
 
                 while (running.get()) {
                     val client = runCatching { server.accept() }.getOrNull() ?: break
@@ -331,6 +336,28 @@ object UnixIpcServer {
                     val url = req.optString("url")
                     val safe = ai.antigem.data.pro.BloodBrowserMcpHelper.isSafePublicUrl(url)
                     JSONObject().put("ok", true).put("safe", safe).put("url", url)
+                }
+
+                "blood_fetch" -> {
+                    val ctx = appContext ?: return JSONObject().put("ok", false).put("error", "IPC not initialized")
+                    val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(ctx)
+                    val url = req.optString("url")
+                    val maxChars = req.optInt("max_chars", 8_000)
+                    val (ok, result) = ai.antigem.data.pro.BloodBrowserMcpHelper.fetchPublicMarkdown(home, url, maxChars = maxChars)
+                    JSONObject().put("ok", ok).put("result", result).put("url", url)
+                }
+
+                "blood_mcp_config" -> {
+                    val ctx = appContext ?: return JSONObject().put("ok", false).put("error", "IPC not initialized")
+                    val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(ctx)
+                    val registered = ai.antigem.data.pro.BloodBrowserMcpHelper.ensureDefaultMcpConfig(home)
+                    val binPath = ai.antigem.data.pro.BloodBrowserMcpHelper.defaultBinaryFile(home).absolutePath
+                    JSONObject()
+                        .put("ok", true)
+                        .put("installed", ai.antigem.data.pro.BloodBrowserMcpHelper.isBinaryInstalled(home))
+                        .put("registered", registered)
+                        .put("config_path", ai.antigem.data.pro.BloodBrowserMcpHelper.defaultConfigFile(home).absolutePath)
+                        .put("mcp_json", ai.antigem.data.pro.BloodBrowserMcpHelper.buildMcpConfigJson(binPath))
                 }
 
                 "antipro_exec" -> {

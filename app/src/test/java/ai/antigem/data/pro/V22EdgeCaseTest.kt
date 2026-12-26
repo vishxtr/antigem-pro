@@ -91,4 +91,34 @@ class V22EdgeCaseTest {
         assertTrue(okSlow)
         assertTrue("Expected FAIL report for slow pace, got: $slowReport", slowReport.startsWith("FAIL"))
     }
+
+    @Test
+    fun bloodBrowserDefaultAutoRegisterAndFallback() {
+        val home = kotlin.io.path.createTempDirectory("antipro-v23-blood").toFile()
+        try {
+            // Absent binary: must NOT write broken MCP config, must return fallback status & BINARY_MISSING
+            assertFalse(BloodBrowserMcpHelper.ensureDefaultMcpConfig(home))
+            assertFalse(BloodBrowserMcpHelper.defaultConfigFile(home).exists())
+            assertTrue(BloodBrowserMcpHelper.statusLine(home).contains("fallback"))
+
+            val (unsafeOk, unsafeMsg) = BloodBrowserMcpHelper.fetchPublicMarkdown(home, "https://netbanking.hdfcbank.com")
+            assertFalse(unsafeOk)
+            assertEquals("BLOCKED_UNSAFE_URL", unsafeMsg)
+
+            val (missOk, missMsg) = BloodBrowserMcpHelper.fetchPublicMarkdown(home, "https://example.com")
+            assertFalse(missOk)
+            assertTrue(missMsg.startsWith("BINARY_MISSING"))
+
+            // Present binary stub: must atomically write MCP config and report default status
+            val bin = BloodBrowserMcpHelper.defaultBinaryFile(home).apply { parentFile?.mkdirs() }
+            bin.writeBytes(ByteArray(2_048) { 1 })
+            assertTrue(BloodBrowserMcpHelper.ensureDefaultMcpConfig(home))
+            val cfg = BloodBrowserMcpHelper.defaultConfigFile(home)
+            assertTrue(cfg.isFile)
+            assertTrue(cfg.readText().contains("blood-browser"))
+            assertTrue(BloodBrowserMcpHelper.statusLine(home).contains("default"))
+        } finally {
+            home.deleteRecursively()
+        }
+    }
 }

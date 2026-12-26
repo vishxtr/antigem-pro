@@ -1,12 +1,18 @@
 package ai.antigem.data.pro
 
+import java.io.File
 import java.net.URI
+import java.util.concurrent.TimeUnit
 
 /**
  * Safety guard & MCP configuration helper for optional `context-dot-dev/blood-browser`
  * (26 MB arm64 headless browser). Because Blood Browser is pre-alpha with an unaudited TLS
  * stack, it is restricted strictly to public, read-only documentation/research URLs —
  * never banking, payments, logins, localhost, or private LAN addresses.
+ *
+ * When installed at `~/.agents/models/bin/blood-browser`, it becomes the default fast
+ * read-only public-docs fetcher (auto-registered to `~/.agents/mcp/blood-browser.json`)
+ * with automatic fallback when absent.
  */
 object BloodBrowserMcpHelper {
 
@@ -49,6 +55,22 @@ object BloodBrowserMcpHelper {
         return true
     }
 
+    fun defaultBinaryFile(homeDir: File): File = File(homeDir, ".agents/models/bin/blood-browser")
+
+    fun defaultConfigFile(homeDir: File): File = File(homeDir, ".agents/mcp/blood-browser.json")
+
+    fun isBinaryInstalled(homeDir: File): Boolean {
+        val bin = defaultBinaryFile(homeDir)
+        return bin.isFile && bin.length() >= 1_024L
+    }
+
+    fun statusLine(homeDir: File): String =
+        if (isBinaryInstalled(homeDir)) {
+            "Blood: default (public docs)"
+        } else {
+            "Blood: fallback active (optional 26 MB bin)"
+        }
+
     fun buildMarkdownFetchArgs(binaryPath: String, url: String): List<String>? {
         if (!isSafePublicUrl(url)) return null
         return listOf(binaryPath, "markdown", url.trim())
@@ -56,4 +78,61 @@ object BloodBrowserMcpHelper {
 
     fun buildMcpConfigJson(binaryPath: String): String =
         """{"mcpServers":{"blood-browser":{"command":"${binaryPath.replace("\"", "\\\"")}","args":["mcp"]}}}"""
+
+    /**
+     * Auto-writes `~/.agents/mcp/blood-browser.json` atomically when the optional binary exists.
+     * Returns `false` if the binary is missing so agents never receive a broken MCP descriptor.
+     */
+    fun ensureDefaultMcpConfig(homeDir: File): Boolean {
+        if (!isBinaryInstalled(homeDir)) return false
+        val bin = defaultBinaryFile(homeDir)
+        val cfg = defaultConfigFile(homeDir)
+        return runCatching {
+            cfg.parentFile?.mkdirs()
+            val content = buildMcpConfigJson(bin.absolutePath)
+            val tmp = File(cfg.parentFile, "${cfg.name}.tmp")
+            tmp.writeText(content)
+            if (!tmp.renameTo(cfg)) {
+                cfg.writeText(content)
+                tmp.delete()
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    /**
+     * URL-guarded default public-docs fetch using `blood-browser markdown <url>`.
+     * Falls back cleanly with `BINARY_MISSING` when the optional binary is absent.
+     */
+    fun fetchPublicMarkdown(
+        homeDir: File,
+        url: String,
+        timeoutSec: Long = 15L,
+        maxChars: Int = 8_000
+    ): Pair<Boolean, String> {
+        if (!isSafePublicUrl(url)) {
+            return false to "BLOCKED_UNSAFE_URL"
+        }
+        val bin = defaultBinaryFile(homeDir)
+        if (!isBinaryInstalled(homeDir)) {
+            return false to "BINARY_MISSING: install arm64 blood-browser at ${bin.absolutePath}"
+        }
+        val args = buildMarkdownFetchArgs(bin.absolutePath, url) ?: return false to "BLOCKED_UNSAFE_URL"
+        return runCatching {
+            val proc = ProcessBuilder(args).redirectErrorStream(true).start()
+            val finished = proc.waitFor(timeoutSec.coerceIn(1L, 60L), TimeUnit.SECONDS)
+            if (!finished) {
+                proc.destroyForcibly()
+                return false to "TIMEOUT after ${timeoutSec.coerceIn(1L, 60L)}s"
+            }
+            val raw = proc.inputStream.bufferedReader().use { it.readText() }
+            if (proc.exitValue() != 0) {
+                return false to "EXIT_${proc.exitValue()}: ${raw.take(300).trim()}"
+            }
+            val trimmed = ToolOutputTrimmer.trim(raw, maxChars.coerceAtLeast(200))
+            true to ToolOutputTrimmer.scanAndRedactOutbound(trimmed)
+        }.getOrElse { e ->
+            false to "FETCH_ERROR: ${e.message ?: "unknown"}"
+        }
+    }
 }

@@ -52,6 +52,7 @@ object HandoffPacketBuilder {
         val rawCompact = buildString {
             appendLine(metaToon)
             appendLine("RULE: resume without redoing finished work; inspect files first.")
+            appendLine("TOOLS: ${CompactToolDispatcher.COMPACT_SCHEMA}; blood_fetch(public docs default when installed)")
             if (input.originalGoal.isNotBlank()) {
                 appendLine("GOAL: ${input.originalGoal.trim().take(1_600)}")
             }

@@ -896,8 +896,12 @@ fun ControlHubSheet(
                                             val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context)
                                             ai.antigem.data.pro.LocalModelRegistry.summaryLine(home)
                                         }
+                                        val bloodLine = remember {
+                                            val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context)
+                                            ai.antigem.data.pro.BloodBrowserMcpHelper.statusLine(home)
+                                        }
                                         Text(
-                                            "$modelsLine · Vault presets: ${ai.antigem.data.pro.ProviderVaultPresets.ALL.size} (Groq/Gemini/DeepSeek/Kimi)",
+                                            "$modelsLine · $bloodLine · Presets: ${ai.antigem.data.pro.ProviderVaultPresets.ALL.size}",
                                             fontSize = 10.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )

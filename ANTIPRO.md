@@ -2,16 +2,16 @@
 
 **AntiGem Pro** is a high-speed, local-first, side-by-side fork of [AntiGem](https://github.com/antigem/antigem) featuring a **16 KB aligned Rust hot-path core (`libantipro_core.so` v0.3.0)**, **token-efficient multi-agent coordination**, **automatic quota failover**, **low-bandwidth zero-beep voice**, **outbound security/redaction**, and an **offline Pro Suite**.
 
-> **Latest Release:** [`v3.0.0-antipro.22`](https://github.com/vishxtr/antigem-pro/releases/tag/v3.0.0-antipro.22)
-> **Direct APK Download:** https://github.com/vishxtr/antigem-pro/raw/apk-releases/AntiGem-Pro-v3.0.0-antipro.22-arm64.apk
+> **Latest Release:** [`v3.0.0-antipro.23`](https://github.com/vishxtr/antigem-pro/releases/tag/v3.0.0-antipro.23)
+> **Direct APK Download:** https://github.com/vishxtr/antigem-pro/raw/apk-releases/AntiGem-Pro-v3.0.0-antipro.23-arm64.apk
 
 ---
 
 ## Install & Upgrade Safety
 - **Package ID:** `ai.antipro` (installs **side-by-side** alongside official `ai.antigem` and `rs.antigem` — never overwrites them)
 - **Target ABI:** `arm64-v8a` (optimized for Android 15 devices such as Moto G54 5G)
-- **APK Size:** `99,707,394` bytes (`95.09 MB`)
-- **APK SHA-256:** `e83f53f43340468a019be254252658cff1bca2356963b48339d72e14fffacb1a`
+- **APK Size:** `99,709,188` bytes (`95.09 MB`)
+- **APK SHA-256:** `6eee7b265b8fd8776247692b91b9cd53b0eb3cad77a90b1838f8149e4e9626dd`
 - **Signing Cert SHA-256:** `2cb5dbe0134c99bfe94731e341eef29018a5f352696f04462ac8fced5cd7de78` (consistent across all `ai.antipro` builds — **updates in-place with zero data loss**)
 
 ---
@@ -70,14 +70,19 @@
 
 ---
 
-## Verification Evidence (`v3.0.0-antipro.22`)
+## Verification Evidence (`v3.0.0-antipro.23`)
 | Check | Result |
 |---|---|
-| Kotlin Unit Tests (`:app:testDebugUnitTest` Pro + IPC + Voice + Automation + `TermuxRelocationTest`) | **`84/84` passed** across **`25` suites** (`0` failures, `0` errors) |
+| Kotlin Unit Tests (`:app:testDebugUnitTest` Pro + IPC + Voice + Automation + `TermuxRelocationTest`) | **`85/85` passed** across **`25` suites** (`0` failures, `0` errors) |
 | Rust Core (`cargo test` in `rust/antipro_core`) | **`12/12` passed** (`0` failures) |
 | `apksigner verify` | `Verifies` (V2 `true`), cert SHA-256 `2cb5dbe0134c99bfe94731e341eef29018a5f352696f04462ac8fced5cd7de78` |
 | `zipalign -c 4` | **`OK`** |
 | Inside-APK `libantipro_core.so` ELF `LOAD` | All 4 segments **`0x4000` (16 KB aligned)** |
+
+### New in `v3.0.0-antipro.23` (Default Fast Tools + Auto-MCP)
+- **Blood Browser default when installed:** `UnixIpcServer` auto-registers `~/.agents/mcp/blood-browser.json` on startup if `~/.agents/models/bin/blood-browser` is present, exposes URL-guarded, bounded-timeout **`blood_fetch`** (RTK-trimmed & redacted) and **`blood_mcp_config`** IPC commands, and falls back cleanly (`BINARY_MISSING`) when absent.
+- **`CompactToolDispatcher` (`antipro_exec`) default in handoffs:** `HandoffPacketBuilder` advertises `antipro_exec` + `blood_fetch` so switched agents default to compact fast tools.
+- **`ControlHubSheet`:** Displays live Blood Browser default/fallback status alongside `LocalModelRegistry`.
 
 ### New in `v3.0.0-antipro.22` (Hardware-Aware Ecosystem + Edge-Case Hardening)
 - **`LocalModelRegistry`:** Optional `~/.agents/models/` registry (`silero_vad`, `wake_word`, `neutts_mini_1` 81 MB, `ocria_nano_15` 55 MB, `blood_browser` 26 MB arm64) capping background mobile CPU threads to **`2`** for Dimensity 7020 / 120 Hz UI responsiveness.
