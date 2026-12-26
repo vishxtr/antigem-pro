@@ -605,14 +605,15 @@ fun ControlHubSheet(
                                     }
                                 }
                                 if (swarm.messages.isNotEmpty()) {
-                                    val last = swarm.messages.last()
-                                    Text(
-                                        text = "#${last.seq} ${last.from}→${last.to}: ${last.body}",
-                                        fontSize = 10.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    swarm.messages.takeLast(3).forEach { msg ->
+                                        Text(
+                                            text = "#${msg.seq} ${msg.from}→${msg.to}: ${msg.body}",
+                                            fontSize = 10.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }

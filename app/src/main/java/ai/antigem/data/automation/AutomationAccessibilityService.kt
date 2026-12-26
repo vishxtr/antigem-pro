@@ -67,8 +67,18 @@ class AutomationAccessibilityService : AccessibilityService() {
                 if (typeLabel == "content") lastContentRecordAt = now
                 val snippet = event.text.joinToString(" ").take(120)
                     .ifBlank { event.contentDescription?.toString()?.take(120).orEmpty() }
-                ScreenWatcherState.record(display, typeLabel, pkg, snippet, if (typeLabel == "window") cls else "")
-                if (MacroRecorder.recording.value) MacroRecorder.onEvent(typeLabel, pkg, snippet)
+                if (SensitivePackageGuard.shouldBlockScreenOrNotification(pkg, snippet)) {
+                    // Hard-block sensitive screens/OTP text: never record or forward raw text
+                    ai.antigem.data.ipc.ProEventBus.publishCoalesced(
+                        "security.blocked",
+                        "blocked_$typeLabel",
+                        "guard",
+                        minIntervalMs = 2_000L
+                    )
+                } else {
+                    ScreenWatcherState.record(display, typeLabel, pkg, snippet, if (typeLabel == "window") cls else "")
+                    if (MacroRecorder.recording.value) MacroRecorder.onEvent(typeLabel, pkg, snippet)
+                }
             }
         }
         if (display != Display.DEFAULT_DISPLAY && display >= 0) {

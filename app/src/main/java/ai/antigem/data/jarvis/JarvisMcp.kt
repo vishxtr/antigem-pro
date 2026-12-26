@@ -2482,6 +2482,11 @@ object JarvisMcp {
             )
         )
         val goal = packet.text
+        ai.antigem.data.pro.TurnCheckpointStore.save(
+            chatId = sourceId,
+            agent = sourceAgent.name.lowercase(),
+            summary = originalGoal.ifBlank { gitSnapshot.ifBlank { transcript.takeLast(600) } }
+        )
         ai.antigem.data.ipc.ProEventBus.publish(
             "handoff.compact",
             "${sourceAgent.name.lowercase()}->${targetAgent.name.lowercase()}|saved=${packet.savedPercent}%|chars=${packet.compactChars}",
