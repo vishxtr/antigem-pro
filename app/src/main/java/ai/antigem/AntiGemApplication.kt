@@ -173,6 +173,7 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
         ai.antigem.data.pro.SettingsApprovalStore.init(this)
         ai.antigem.data.pro.ProviderVault.init(this)
         ai.antigem.data.pro.LocalhostAuth.init(this)
+        ai.antigem.data.pro.ProHindiLabels.init(this)
         ai.antigem.data.voice.FullDuplexBargeInMonitor.init(this)
         ai.antigem.data.ipc.ProEventBus.init(proHome)
         ai.antigem.data.ipc.UnixIpcServer.start(this)
@@ -180,6 +181,9 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
         Thread({
             runCatching { ai.antigem.data.pro.SwarmBoard.init(proHome) }
             runCatching { ai.antigem.data.pro.TurnCheckpointStore.init(proHome) }
+            runCatching { ai.antigem.data.pro.PropertyCrmStore.init(proHome) }
+            runCatching { ai.antigem.data.pro.SelfImproveQueue.init(proHome) }
+            runCatching { ai.antigem.data.pro.DailyBriefingManager.schedulePeriodic(this) }
             runCatching { ai.antigem.data.automation.UiMacroStore.init(proHome) }
             runCatching { ai.antigem.data.jarvis.VoiceLexiconFixer.init(proHome) }
             if (java.io.File(proHome, "antipro-state/manifest.json").isFile) {

@@ -908,6 +908,65 @@ fun ControlHubSheet(
                     }
 
                     item {
+                        val hindiMode by ai.antigem.data.pro.ProHindiLabels.hindi.collectAsState()
+                        val crmLeads by ai.antigem.data.pro.PropertyCrmStore.leads.collectAsState()
+                        val improveList by ai.antigem.data.pro.SelfImproveQueue.suggestions.collectAsState()
+                        val pendingImp = improveList.count { it.status == ai.antigem.data.pro.SelfImproveQueue.Status.PENDING }
+                        val briefing by ai.antigem.data.pro.DailyBriefingManager.lastBriefing.collectAsState()
+                        Card(shape = RoundedCornerShape(12.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        ai.antigem.data.pro.ProHindiLabels.t("Pro Suite (CRM · Briefing · Self-Improve)", "प्रो सूट (CRM · ब्रीफिंग · सुधार)"),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(onClick = { ai.antigem.data.pro.ProHindiLabels.setHindi(context, !hindiMode) }) {
+                                        Text(if (hindiMode) "EN" else "हिंदी", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                Text(
+                                    "${ai.antigem.data.pro.PropertyCrmStore.summaryLine()} · Self-Improve pending: $pendingImp",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilledTonalButton(
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            val text = ai.antigem.data.pro.DailyBriefingManager.generateText()
+                                            Toast.makeText(context, text.take(180), Toast.LENGTH_LONG).show()
+                                        }
+                                    ) {
+                                        Text(ai.antigem.data.pro.ProHindiLabels.t("Daily Briefing", "दैनिक ब्रीफिंग"), fontSize = 11.sp, maxLines = 1)
+                                    }
+                                    FilledTonalButton(
+                                        modifier = Modifier.weight(1f),
+                                        enabled = pendingImp > 0,
+                                        onClick = {
+                                            val first = improveList.firstOrNull { it.status == ai.antigem.data.pro.SelfImproveQueue.Status.PENDING }
+                                            if (first != null) {
+                                                ai.antigem.data.pro.SelfImproveQueue.approve(first.id)
+                                                Toast.makeText(context, "Approved: ${first.title}", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    ) {
+                                        Text(ai.antigem.data.pro.ProHindiLabels.t("Approve L0/L1", "मंजूरी दें"), fontSize = 11.sp, maxLines = 1)
+                                    }
+                                }
+                                if (briefing.isNotBlank()) {
+                                    Text(briefing, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+
+                    item {
                         Text("GitHub Self-Backup & Restore (~/antipro-state)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(4.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
