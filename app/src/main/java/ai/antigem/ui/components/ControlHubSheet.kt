@@ -208,6 +208,50 @@ fun ControlHubSheet(
                     contentPadding = PaddingValues(bottom = 24.dp),
                     modifier = Modifier.fillMaxWidth().weight(1f)
                 ) {
+                    item {
+                        val pendingFailover by ai.antigem.data.pro.QuotaFailoverCoordinator.pendingFailover.collectAsState()
+                        pendingFailover?.let { plan ->
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        "Quota limit on ${plan.fromAgent.displayName()} → ${plan.toAgent.displayName()}",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        color = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                    Text(
+                                        plan.reason,
+                                        fontSize = 11.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        color = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        FilledTonalButton(onClick = {
+                                            val appCtx = context.applicationContext
+                                            val target = plan.toAgent
+                                            val cid = plan.chatId
+                                            ai.antigem.data.pro.QuotaFailoverCoordinator.dismissPending()
+                                            onDismiss()
+                                            proActionScope.launch {
+                                                val msg = JarvisMcp.handoffFromUi(cid, target, "quota_failover_banner")
+                                                    .getOrElse { it.message ?: "Failover failed" }
+                                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                                    Toast.makeText(appCtx, msg, Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        }) { Text("Switch to ${plan.toAgent.displayName()}", fontSize = 11.sp) }
+                                        TextButton(onClick = {
+                                            ai.antigem.data.pro.QuotaFailoverCoordinator.dismissPending()
+                                        }) { Text("Dismiss", fontSize = 11.sp) }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if (!activeChatId.isNullOrBlank()) {
                         item {
                             Text(
@@ -821,15 +865,53 @@ fun ControlHubSheet(
                                         )
                                         val rtkTokens = ai.antigem.data.pro.ToolOutputTrimmer.estimatedTokensSaved()
                                         val rtkCmds = ai.antigem.data.pro.ToolOutputTrimmer.commandsCompressed()
-                                        val geminiReady = remember {
-                                            !ai.antigem.data.pro.ProviderVault.findGeminiApiKey(context).isNullOrBlank()
+                                        val vaultEntries by ai.antigem.data.pro.ProviderVault.providers.collectAsState()
+                                        val geminiKey = remember(vaultEntries) {
+                                            ai.antigem.data.pro.ProviderVault.findGeminiApiKey(context)
                                         }
+                                        val vadLabel = remember {
+                                            val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context)
+                                            ai.antigem.data.voice.OnnxVadAdapter.inspect(home).activeEngineLabel()
+                                        }
+                                        var liveSession by remember { mutableStateOf<ai.antigem.data.voice.GeminiLiveSession?>(null) }
+                                        var liveActive by remember { mutableStateOf(false) }
                                         Text(
-                                            "RTK saved: ~${rtkTokens} tok (${rtkCmds} cmds) · Voice: " +
-                                                if (geminiReady) "Gemini Live BYOK ready" else "AEC+ZCR adaptive",
+                                            "RTK saved: ~${rtkTokens} tok (${rtkCmds} cmds) · VAD: $vadLabel",
                                             fontSize = 11.sp,
                                             color = MaterialTheme.colorScheme.primary
                                         )
+                                        if (!geminiKey.isNullOrBlank()) {
+                                            TextButton(onClick = {
+                                                val appCtx = context.applicationContext
+                                                if (liveActive) {
+                                                    liveSession?.stop()
+                                                    liveSession = null
+                                                    liveActive = false
+                                                    Toast.makeText(appCtx, "Gemini Live stopped", Toast.LENGTH_SHORT).show()
+                                                } else {
+                                                    val s = ai.antigem.data.voice.GeminiLiveSession(appCtx, geminiKey)
+                                                    val ok = s.start(
+                                                        onError = { err ->
+                                                            proActionScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                                                                liveActive = false
+                                                                Toast.makeText(appCtx, "Live: $err", Toast.LENGTH_SHORT).show()
+                                                            }
+                                                        }
+                                                    )
+                                                    if (ok) {
+                                                        liveSession = s
+                                                        liveActive = true
+                                                        Toast.makeText(appCtx, "Gemini Live WSS started (beep-free)", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                }
+                                            }) {
+                                                Text(
+                                                    if (liveActive) "■ Stop Gemini Live (WSS)" else "● Start Gemini Live (BYOK WSS)",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
                                     }
                                     androidx.compose.material3.Button(
                                         colors = androidx.compose.material3.ButtonDefaults.buttonColors(

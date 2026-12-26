@@ -274,6 +274,37 @@ object UnixIpcServer {
                     JSONObject().put("ok", true).put("locks", arr)
                 }
 
+                "video_verify" -> {
+                    val kwArr = req.optJSONArray("keywords")
+                    val kws = ArrayList<String>()
+                    if (kwArr != null) {
+                        for (i in 0 until kwArr.length()) {
+                            val k = kwArr.optString(i).trim()
+                            if (k.isNotEmpty()) kws.add(k)
+                        }
+                    }
+                    val res = ai.antigem.data.pro.VideoVerifyGate.verify(
+                        transcript = req.optString("transcript"),
+                        durationSeconds = req.optDouble("duration_seconds", 0.0),
+                        requiredKeywords = kws,
+                        silenceSeconds = req.optDouble("silence_seconds", 0.0)
+                    )
+                    JSONObject()
+                        .put("ok", true)
+                        .put("passed", res.passed)
+                        .put("word_count", res.wordCount)
+                        .put("wpm", res.wordsPerMinute)
+                        .put("report", res.formatReport())
+                }
+
+                "rtk_stats" -> {
+                    JSONObject()
+                        .put("ok", true)
+                        .put("saved_bytes", ai.antigem.data.pro.ToolOutputTrimmer.totalSavedBytes())
+                        .put("commands", ai.antigem.data.pro.ToolOutputTrimmer.commandsCompressed())
+                        .put("est_tokens_saved", ai.antigem.data.pro.ToolOutputTrimmer.estimatedTokensSaved())
+                }
+
                 else -> JSONObject().put("ok", false).put("error", "Unknown cmd: $cmd")
             }
         }.getOrElse {
