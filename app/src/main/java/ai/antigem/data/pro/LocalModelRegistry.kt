@@ -108,4 +108,15 @@ object LocalModelRegistry {
         val threads = recommendedMobileThreads(Runtime.getRuntime().availableProcessors())
         return "Models: $ready/${states.size} ready · CPU cap: $threads thr"
     }
+
+    fun installGuideText(homeDir: File): String {
+        val root = File(homeDir, ".agents/models")
+        return buildString {
+            appendLine("AntiGem Pro optional models (${root.absolutePath}):")
+            for (m in inspectAll(homeDir)) {
+                appendLine("- [${m.status.name}] ${m.spec.label} (~${m.spec.approxSizeMb} MB, ${m.spec.recommendedThreads} thr)")
+                appendLine("  ${File(root, m.spec.relativePath).absolutePath}")
+            }
+        }.trim()
+    }
 }

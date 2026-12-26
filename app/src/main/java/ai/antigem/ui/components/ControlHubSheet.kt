@@ -2,6 +2,8 @@ package ai.antigem.ui.components
 
 import android.widget.Toast
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -532,6 +534,27 @@ fun ControlHubSheet(
                                 }
                                 if (showAddProvider) {
                                     Spacer(Modifier.height(6.dp))
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        ai.antigem.data.pro.ProviderVaultPresets.ALL.forEach { preset ->
+                                            TextButton(
+                                                onClick = {
+                                                    pId = preset.id
+                                                    pUrl = preset.baseUrl
+                                                    pModel = preset.model
+                                                    Toast.makeText(context, "Loaded preset: ${preset.name}", Toast.LENGTH_SHORT).show()
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(preset.name, fontSize = 10.sp)
+                                            }
+                                        }
+                                    }
+                                    Spacer(Modifier.height(4.dp))
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         OutlinedTextField(
                                             value = pId, onValueChange = { pId = it },
@@ -905,6 +928,34 @@ fun ControlHubSheet(
                                             fontSize = 10.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                        val proClip = androidx.compose.ui.platform.LocalClipboardManager.current
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            TextButton(
+                                                onClick = {
+                                                    val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context)
+                                                    val binPath = ai.antigem.data.pro.BloodBrowserMcpHelper.defaultBinaryFile(home).absolutePath
+                                                    val json = ai.antigem.data.pro.BloodBrowserMcpHelper.buildMcpConfigJson(binPath)
+                                                    val registered = ai.antigem.data.pro.BloodBrowserMcpHelper.ensureDefaultMcpConfig(home)
+                                                    proClip.setText(androidx.compose.ui.text.AnnotatedString(json))
+                                                    val note = if (registered) "Blood MCP registered & copied" else "Copied Blood MCP (install 26 MB bin first)"
+                                                    Toast.makeText(context, note, Toast.LENGTH_SHORT).show()
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                            ) {
+                                                Text("Copy Blood MCP", fontSize = 10.sp)
+                                            }
+                                            TextButton(
+                                                onClick = {
+                                                    val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context)
+                                                    val guide = ai.antigem.data.pro.LocalModelRegistry.installGuideText(home)
+                                                    proClip.setText(androidx.compose.ui.text.AnnotatedString(guide))
+                                                    Toast.makeText(context, "Copied optional model paths", Toast.LENGTH_SHORT).show()
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                            ) {
+                                                Text("Model Paths", fontSize = 10.sp)
+                                            }
+                                        }
                                         if (!geminiKey.isNullOrBlank()) {
                                             TextButton(onClick = {
                                                 val appCtx = context.applicationContext

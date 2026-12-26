@@ -121,4 +121,21 @@ class V22EdgeCaseTest {
             home.deleteRecursively()
         }
     }
+
+    @Test
+    fun presetsAndModelGuideHelpersWork() {
+        val groq = ProviderVaultPresets.findById("  GROQ_WHISPER ")
+        assertEquals("https://api.groq.com/openai/v1", groq?.baseUrl)
+        assertEquals(null, ProviderVaultPresets.findById("nonexistent_provider"))
+
+        val home = kotlin.io.path.createTempDirectory("antipro-v24-guide").toFile()
+        try {
+            val guide = LocalModelRegistry.installGuideText(home)
+            assertTrue(guide.contains("Blood Browser"))
+            assertTrue(guide.contains("silero_vad.onnx"))
+            assertTrue(guide.contains("MISSING"))
+        } finally {
+            home.deleteRecursively()
+        }
+    }
 }

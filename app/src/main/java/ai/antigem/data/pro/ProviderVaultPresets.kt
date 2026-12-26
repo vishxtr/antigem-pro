@@ -52,4 +52,9 @@ object ProviderVaultPresets {
             purpose = "Unified fallback router"
         )
     )
+
+    fun findById(id: String): Preset? {
+        val key = id.trim().lowercase()
+        return ALL.firstOrNull { it.id.equals(key, ignoreCase = true) }
+    }
 }
