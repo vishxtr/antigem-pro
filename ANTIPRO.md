@@ -1,0 +1,103 @@
+# AntiGem Pro (`ai.antipro`, `arm64-v8a`)
+
+**AntiGem Pro** is a high-speed, local-first, side-by-side fork of [AntiGem](https://github.com/antigem/antigem) featuring a **16 KB aligned Rust hot-path core (`libantipro_core.so` v0.3.0)**, **token-efficient multi-agent coordination**, **automatic quota failover**, **low-bandwidth zero-beep voice**, **outbound security/redaction**, and an **offline Pro Suite**.
+
+> **Latest Release:** [`v3.0.0-antipro.21`](https://github.com/vishxtr/antigem-pro/releases/tag/v3.0.0-antipro.21)
+> **Direct APK Download:** https://github.com/vishxtr/antigem-pro/raw/apk-releases/AntiGem-Pro-v3.0.0-antipro.21-arm64.apk
+
+---
+
+## Install & Upgrade Safety
+- **Package ID:** `ai.antipro` (installs **side-by-side** alongside official `ai.antigem` and `rs.antigem` — never overwrites them)
+- **Target ABI:** `arm64-v8a` (optimized for Android 15 devices such as Moto G54 5G)
+- **APK Size:** `99,695,326` bytes (`95.08 MB`)
+- **APK SHA-256:** `0dbe3afaa514f76c72576b370260d9dfebcee478ed99454aa5b9a8ce4cf3348b`
+- **Signing Cert SHA-256:** `2cb5dbe0134c99bfe94731e341eef29018a5f352696f04462ac8fced5cd7de78` (consistent across all `ai.antipro` builds — **updates in-place with zero data loss**)
+
+---
+
+## Key Features & Architecture
+
+### 1. Rust Hot-Path Core (`rust/antipro_core`, `libantipro_core.so` v0.3.0)
+- Zero-dependency pure Rust `.so` (`401,288` bytes stripped), **all 4 ELF `LOAD` segments 16 KB aligned (`0x4000`)** for Android 15.
+- **RTK-style CLI Output Compressor (`compress_command_output`):** Filters noisy `git status`, `git diff`, `git log`, `grep`/`rg`, `gradle`/`cargo`/`npm`/`pnpm`/`pytest`/`tsc`, and `ls`/`find` output while preserving errors, warnings, and summaries.
+- **Accessibility UI Tree Diffing:** Normalizes volatile `[e#]` node IDs so agents only receive actual on-screen changes.
+- **Outbound Secret & PII Redaction:** Masks API keys (`sk-`, `ghp_`, `AIza`, `AKIA`, `eyJ`), tokens, OTPs, and Aadhaar-like numbers before handoffs leave the device.
+- **Batch Memory Scoring:** Single-JNI relevance scoring with automatic pure-Kotlin fallback on JVM tests.
+- **True UTF-8 Byte Telemetry:** `ToolOutputTrimmer` exposes a reactive `StateFlow<RtkStats>` tracking actual UTF-8 bytes saved (accurate for Hindi/Devanagari/emoji text).
+
+### 2. Multi-Agent Coordination, Shared Memory & Quota Failover
+- **Universal Cross-Agent `SwarmBoard`:** Coordinates `opencode`, `agy`, `claude`, `codex`, and `dsh` with compact TOON summaries and `SwarmWorktreeManager` isolated `.worktrees/swarm-<id>` paths.
+- **Live Quota Failover (`QuotaFailoverCoordinator` + `QuotaWatcher`):** Detects `429` / `RESOURCE_EXHAUSTED` / `rate limit` errors in `OpenCodeChatBackend`, marks the agent on cooldown, saves an atomic `TurnCheckpointStore` checkpoint, and surfaces a 1-tap **`Switch to <AGENT>`** banner in `Control Hub → Agents`.
+- **Top-K Bounded Memory (`SharedMemoryStore.buildRelevantContextSnippet`):** `HandoffPacketBuilder` injects only user rules + pinned facts + top-K query-relevant memories and compresses `git diff` via Rust RTK automatically.
+- **Fast Unix Domain IPC (`UnixIpcServer`):** Supports `trim`, `redact`, `swarm_*`, `locks`, `video_verify`, and `rtk_stats` over a permission-scoped `LocalServerSocket`.
+
+### 3. Low-Bandwidth, Zero-Beep Full-Duplex Voice
+- **`LowBandwidthPolicy`:** Adaptive profiles (`FAST_WIFI`, `SLOW_MOBILE`, `CRITICAL_LOW`), capped exponential backoff (`1s → 2s → 4s → 8s → 15s`), retryable HTTP/network classifier, and `PcmFrameBatcher`.
+- **`GeminiLiveSession` (BYOK WSS):**
+  - Batches 20 ms mic frames into `160 ms` chunks (**`8×` fewer WebSocket frames/sec**; `MAX_SEND_QUEUE = 24` buffers **`~3.84 s`** of speech on weak links).
+  - Automatic silent reconnect using `lastResumptionHandle` on both `onFailure` and `GoAway` (up to 8 attempts).
+  - Resilient timeouts (`30 s` connect, `45 s` write, `45 s` ping, `retryOnConnectionFailure(true)`).
+  - 1-tap **`Start / Stop Gemini Live (BYOK WSS)`** toggle in `Control Hub → Safety` (reactively checks `ProviderVault`).
+- **Beep Suppression (`AndroidSpeechTranscriber` + `BeepFreeVoicePipeline`):**
+  - Safe brief `STREAM_MUSIC` + `STREAM_NOTIFICATION` + `STREAM_SYSTEM` earcon mute during `startListening()` / `destroyRecognizer()` **only** when full-duplex is enabled and `!am.isMusicActive`, restored immediately on `onReadyForSpeech` (or `450 ms` failsafe).
+  - **`BeepFreeVoicePipeline`:** `SpeechRecognizer`-free continuous `AudioRecord(VOICE_COMMUNICATION)` capture + RIFF/WAVE 16 kHz mono encoder paired with **`SttUploadClient`** (Groq/OpenAI Whisper `/audio/transcriptions` with 3-attempt exponential backoff retries).
+- **Adaptive Barge-In & Hinglish Pause Detection (`FullDuplexBargeInMonitor`):**
+  - Dynamic ambient noise floor + speech-band zero-crossing rate (`0.02..0.38`) with `±4` DC-offset hysteresis deadzone.
+  - `TurnEndDetector` wired live into `JarvisController.effectivePause(...)` for English + Hinglish mid-thought pauses (`and`, `but`, `aur`, `lekin`, `kyunki`, `toh`).
+- **Pluggable External ONNX Slot (`OnnxVadAdapter`):** Detects optional `~/.agents/models/silero_vad.onnx` / `wake_word.onnx` and automatically falls back to DSP when absent.
+- **Resilient Voice Timeouts:** `AgyVoiceChats` and `AgyVoicePreview` raised to `20 s` connect / `45 s` call + `retryOnConnectionFailure(true)`.
+
+### 4. Offline Pro Suite & Control Hub UI
+- **Property CRM (`PropertyCrmStore`):** Local-first atomic TSV store (`~/.agents/crm/properties.tsv`) with INR (`₹` / `L` / `Cr`) formatting, inline `+ CRM Lead` form, tap-to-cycle status (`NEW → CONTACTED → SITE_VISIT → NEGOTIATION → CLOSED`), search, and delete.
+- **Video Transcription-Verify Gate (`VideoVerifyGate`):** Checks word count, speaking pace (WPM), required keyword coverage, clamped silence ratio (`>35%`), and repeated stutter/loop lines (also exposed via `video_verify` IPC).
+- **Self-Improve L0/L1 Queue (`SelfImproveQueue`):** Per-item inline Approve/Reject in `Control Hub`; approving an L1 item appends directly to `SharedMemoryStore` rules.
+- **Daily Briefing (`DailyBriefingWorker`):** `WorkManager` 24h job + 1-tap summary showing RTK savings, CRM pipeline, pending improvements, active Swarm workers, and failover alerts.
+- **5-Tab Bilingual Quick Dock (`ProHindiLabels`):** `Home/होम · Chat/चैट · Live/लाइव · Work/काम · More/और` with active tab highlighting and `EN / हिंदी` toggle across Control Hub.
+
+### 5. Security & Privacy
+- **`SensitivePackageGuard`:** Hard-blocks sensitive screen/notification content inside `AutomationAccessibilityService` and emits only coalesced redacted `security.blocked` events.
+- **`KeystoreCrypto` (AES-256-GCM):** Encrypts `ProviderVault` API keys and `LocalhostAuth` per-install 256-bit bearer token.
+- **Global Cleartext Lock** (`network_security_config.xml`) and 1-tap **`STOP ALL`** kill switch in Control Hub.
+
+---
+
+## Real-World Use Cases
+1. **Uninterrupted coding across quota walls:** Switch `AGY → OpenCode → Claude → Codex → DSH` mid-session with checkpointed context, TOON summary, RTK-compressed `git diff`, and redacted secrets.
+2. **Low-internet voice in mobile areas:** `160 ms` PCM batching (`8×` fewer WS frames) + automatic `sessionResumption` reconnect keeps Gemini Live and Whisper STT working smoothly over congested 2G/3G/4G connections.
+3. **Zero-beep hands-free talking:** Use `Gemini Live (BYOK WSS)` for 0% beep, or full-duplex mode with Android 15 earcon suppression and Hinglish mid-thought pause handling.
+4. **Offline business & creator workflows:** Track real-estate leads in INR, verify generated video scripts/captions, and get a daily briefing right inside Control Hub.
+
+---
+
+## Verification Evidence (`v3.0.0-antipro.21`)
+| Check | Result |
+|---|---|
+| Kotlin Unit Tests (`:app:testDebugUnitTest` Pro + IPC + Voice + Automation + `TermuxRelocationTest`) | **`76/76` passed** across **`23` suites** (`0` failures, `0` errors) |
+| Rust Core (`cargo test` in `rust/antipro_core`) | **`12/12` passed** (`0` failures) |
+| `apksigner verify` | `Verifies` (V2 `true`), cert SHA-256 `2cb5dbe0134c99bfe94731e341eef29018a5f352696f04462ac8fced5cd7de78` |
+| `zipalign -c 4` | **`OK`** |
+| Inside-APK `libantipro_core.so` ELF `LOAD` | All 4 segments **`0x4000` (16 KB aligned)** |
+
+## Build From Source
+```bash
+# 1. Test & cross-compile Rust core (optional — prebuilt .so is committed)
+cd rust/antipro_core && cargo test
+
+# 2. Run AntiGem Pro Kotlin test suites & build side-by-side arm64 APK
+JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 ./gradlew \
+  -PappId=ai.antipro -PappName="AntiGem Pro" -Pabi=arm64 \
+  :app:testDebugUnitTest \
+  --tests "ai.antigem.data.pro.*" \
+  --tests "ai.antigem.data.ipc.*" \
+  --tests "ai.antigem.data.automation.*" \
+  --tests "ai.antigem.data.voice.*" \
+  --tests "ai.antigem.data.local.TermuxRelocationTest" \
+  :app:assembleDebug
+```
+
+## Honest Known Limitations
+- **Physical device check (Moto G54 5G):** On-device verification of `v21` low-internet voice and earcon suppression is user-verified after install.
+- **Cold R8 `assembleRelease`:** Timed out at 10m in the remote build VM; `isProRelease` signing is wired to `debug.keystore` and configured in `.github/workflows/antipro-ci.yml`.
+- **Upstream `CodexTranscriptTest` (× 9):** Excluded from CI because upstream `codex/*.jsonl` recorded fixtures are not included in this repository.
+- **External ONNX models:** `silero_vad.onnx` / `wake_word.onnx` are optional and not bundled to keep APK size reasonable.
