@@ -1369,16 +1369,34 @@ fun ControlHubSheet(
                                 shape = RoundedCornerShape(12.dp)
                             ) {
                                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    val readyCount = modelStates.count { it.status == ai.antigem.data.pro.LocalModelRegistry.Status.READY }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            if (hindiOn) "ऑटो सेटअप और डाउनलोड" else "Auto Setup & Downloads",
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            "$readyCount/${modelStates.size} ready",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                     Text(
-                                        if (hindiOn) "ऑटो सेटअप और डाउनलोड" else "Auto Setup & Downloads",
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        "Downloads verified public assets (Silero VAD 2.1 MB + Blood Browser 12.5 MB) and auto-registers Blood MCP. Add a read-only HF token below to also download NeuTTS Mini 1.",
+                                        "Downloads verified public assets (Silero VAD 2.1 MB + Blood Browser v0.1.11 12.7 MB) and auto-registers Blood MCP. Save a read-only HF token below to include NeuTTS Mini 1.",
                                         fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
+                                    if (anyDownloading) {
+                                        androidx.compose.material3.LinearProgressIndicator(
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)
+                                        )
+                                    }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Button(
                                             enabled = !anyDownloading,
@@ -1462,33 +1480,34 @@ fun ControlHubSheet(
 
                         items(modelStates, key = { it.spec.id }) { m ->
                             val dl = dlStates[m.spec.id]
-                            val isBusy = dl?.phase == ai.antigem.data.pro.OptionalAssetDownloader.Phase.DOWNLOADING
+                            val isBusy = dl != null && dl.phase == ai.antigem.data.pro.OptionalAssetDownloader.Phase.DOWNLOADING
                             val statusText = when {
-                                isBusy -> "DL ${dl?.percent ?: 0}%"
-                                dl?.phase == ai.antigem.data.pro.OptionalAssetDownloader.Phase.FAILED -> "FAILED"
+                                isBusy -> "DL ${dl.percent}%"
+                                dl != null && dl.phase == ai.antigem.data.pro.OptionalAssetDownloader.Phase.FAILED -> "FAILED"
                                 else -> m.status.name
                             }
                             Card(shape = RoundedCornerShape(10.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text("${m.spec.label} (~${m.spec.approxSizeMb} MB)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                        Text(m.spec.note, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        if (!dl?.message.isNullOrBlank() && dl?.phase != ai.antigem.data.pro.OptionalAssetDownloader.Phase.IDLE) {
-                                            Text(dl!!.message, fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text("${m.spec.label} (~${m.spec.approxSizeMb} MB)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                            Text(m.spec.note, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            if (dl != null && dl.message.isNotBlank() && dl.phase != ai.antigem.data.pro.OptionalAssetDownloader.Phase.IDLE) {
+                                                Text(dl.message, fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
+                                            }
                                         }
-                                    }
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        Text(
-                                            statusText,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (m.status == ai.antigem.data.pro.LocalModelRegistry.Status.READY)
-                                                MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            Text(
+                                                statusText,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (m.status == ai.antigem.data.pro.LocalModelRegistry.Status.READY)
+                                                    MaterialTheme.colorScheme.primary
+                                                else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                         if (m.status != ai.antigem.data.pro.LocalModelRegistry.Status.READY && m.spec.downloadUrl != null) {
                                             TextButton(
                                                 enabled = !isBusy,
@@ -1513,6 +1532,21 @@ fun ControlHubSheet(
                                                 if (m.spec.isGated) "Gated" else "Manual",
                                                 fontSize = 10.sp,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    }
+                                    if (isBusy) {
+                                        Spacer(Modifier.height(6.dp))
+                                        val pct = (dl?.percent ?: 0).coerceIn(0, 100)
+                                        if (pct > 0) {
+                                            androidx.compose.material3.LinearProgressIndicator(
+                                                progress = { pct / 100f },
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        } else {
+                                            androidx.compose.material3.LinearProgressIndicator(
+                                                modifier = Modifier.fillMaxWidth()
                                             )
                                         }
                                     }
@@ -1546,6 +1580,34 @@ fun ControlHubSheet(
                                             Toast.makeText(context, "Copied Blood MCP JSON", Toast.LENGTH_SHORT).show()
                                         }) {
                                             Text("Copy MCP JSON", fontSize = 11.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            Card(shape = RoundedCornerShape(10.dp)) {
+                                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("Bloodshot Studio (${ai.antigem.data.pro.BloodshotHelper.VERSION})", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        ai.antigem.data.pro.BloodshotHelper.statusLine(toolsHome) +
+                                            " · Draft .blood scenes here and render on PC/x64 or macOS arm64.",
+                                        fontSize = 10.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        TextButton(onClick = {
+                                            toolsClip.setText(androidx.compose.ui.text.AnnotatedString(ai.antigem.data.pro.BloodshotHelper.LINUX_X64_INSTALL_CMD))
+                                            Toast.makeText(context, "Copied Linux x64 install command", Toast.LENGTH_SHORT).show()
+                                        }) {
+                                            Text("Copy x64 Install", fontSize = 11.sp)
+                                        }
+                                        TextButton(onClick = {
+                                            toolsClip.setText(androidx.compose.ui.text.AnnotatedString(ai.antigem.data.pro.BloodshotHelper.starterBeatTitleTemplate()))
+                                            Toast.makeText(context, "Copied starter .blood template", Toast.LENGTH_SHORT).show()
+                                        }) {
+                                            Text("Copy .blood", fontSize = 11.sp)
                                         }
                                     }
                                 }

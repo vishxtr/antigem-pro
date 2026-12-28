@@ -360,6 +360,18 @@ object UnixIpcServer {
                         .put("mcp_json", ai.antigem.data.pro.BloodBrowserMcpHelper.buildMcpConfigJson(binPath))
                 }
 
+                "bloodshot_info" -> {
+                    val ctx = appContext ?: return JSONObject().put("ok", false).put("error", "IPC not initialized")
+                    val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(ctx)
+                    JSONObject()
+                        .put("ok", true)
+                        .put("version", ai.antigem.data.pro.BloodshotHelper.VERSION)
+                        .put("installed", ai.antigem.data.pro.BloodshotHelper.isBinaryInstalled(home))
+                        .put("status", ai.antigem.data.pro.BloodshotHelper.statusLine(home))
+                        .put("install_cmd", ai.antigem.data.pro.BloodshotHelper.LINUX_X64_INSTALL_CMD)
+                        .put("template", ai.antigem.data.pro.BloodshotHelper.starterBeatTitleTemplate(req.optString("title", "AntiGem Pro")))
+                }
+
                 "antipro_exec" -> {
                     val (ok, msg) = ai.antigem.data.pro.CompactToolDispatcher.dispatchLocal(
                         req.optString("action"),

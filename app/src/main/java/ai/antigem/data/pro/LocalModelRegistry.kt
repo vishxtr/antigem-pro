@@ -81,10 +81,19 @@ object LocalModelRegistry {
             approxSizeMb = 13,
             minBytes = 5_000_000L,
             recommendedThreads = 2,
-            note = "Read-only public web Markdown MCP (no logins/banking; Linux arm64)",
-            downloadUrl = "https://github.com/context-dot-dev/blood-browser/releases/download/v0.1.2/blood-browser-linux-arm64.gz",
+            note = "Read-only public web Markdown MCP v0.1.11 (no logins/banking; Linux arm64)",
+            downloadUrl = "https://github.com/context-dot-dev/blood-browser/releases/download/v0.1.11/blood-browser-linux-arm64.gz",
             isGzip = true,
             executable = true
+        ),
+        ModelSpec(
+            id = "bloodshot",
+            label = "Bloodshot Studio (v0.1.1)",
+            relativePath = "bin/bloodshot",
+            approxSizeMb = 10,
+            minBytes = 1_000_000L,
+            recommendedThreads = 2,
+            note = "Code-first 3D/2D film studio (no linux-arm64 prebuilt yet; use paired PC/x64)"
         )
     )
 

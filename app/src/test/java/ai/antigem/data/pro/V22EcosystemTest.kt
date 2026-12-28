@@ -18,7 +18,7 @@ class V22EcosystemTest {
             assertEquals(1, LocalModelRegistry.recommendedMobileThreads(2))
 
             val initial = LocalModelRegistry.inspectAll(home, freeSpaceMb = 10_000L)
-            assertEquals(5, initial.size)
+            assertEquals(6, initial.size)
             assertTrue(initial.all { it.status == LocalModelRegistry.Status.MISSING })
 
             // Low storage flags large models safely
@@ -30,7 +30,7 @@ class V22EcosystemTest {
             vadFile.writeBytes(ByteArray(1_050_000) { 7 })
             val updated = LocalModelRegistry.inspectAll(home, freeSpaceMb = 10_000L)
             assertEquals(LocalModelRegistry.Status.READY, updated.first { it.spec.id == "silero_vad" }.status)
-            assertTrue(LocalModelRegistry.summaryLine(home).contains("1/5 ready"))
+            assertTrue(LocalModelRegistry.summaryLine(home).contains("1/6 ready"))
         } finally {
             home.deleteRecursively()
         }

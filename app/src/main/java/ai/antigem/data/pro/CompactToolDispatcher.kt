@@ -12,13 +12,14 @@ object CompactToolDispatcher {
         "video_verify",
         "models_status",
         "blood_check",
+        "bloodshot_template",
         "crm_summary",
         "briefing"
     )
 
-    /** Single compact schema replacing 6 separate tool definitions. */
+    /** Single compact schema replacing 7 separate tool definitions. */
     const val COMPACT_SCHEMA =
-        "antipro_exec(action:rtk_stats|video_verify|models_status|blood_check|crm_summary|briefing,arg?:str)"
+        "antipro_exec(action:rtk_stats|video_verify|models_status|blood_check|bloodshot_template|crm_summary|briefing,arg?:str)"
 
     fun isValidAction(action: String): Boolean = action.trim().lowercase() in ALLOWED_ACTIONS
 
@@ -31,9 +32,10 @@ object CompactToolDispatcher {
                 val safe = BloodBrowserMcpHelper.isSafePublicUrl(arg)
                 true to if (safe) "SAFE_PUBLIC_URL" else "BLOCKED_UNSAFE_URL"
             }
+            "bloodshot_template" -> true to BloodshotHelper.starterBeatTitleTemplate(arg.ifBlank { "AntiGem Pro" })
             "video_verify" -> {
                 val sep = arg.indexOf('|')
-                val parsedDur = if (sep > 0) arg.substring(0, sep).trim().toDoubleOrNull() else null
+                val parsedDur = if (sep > 0) arg.substring(0, sep).trim().toDoubleOrNull()?.takeIf { it.isFinite() } else null
                 val dur = (parsedDur ?: 10.0).coerceAtLeast(0.1)
                 val text = if (parsedDur != null && sep > 0) arg.substring(sep + 1) else arg
                 val res = VideoVerifyGate.verify(text, durationSeconds = dur)

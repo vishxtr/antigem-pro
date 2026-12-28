@@ -77,7 +77,7 @@ object OptionalAssetDownloader {
         val probe = if (homeDir.exists()) homeDir else homeDir.parentFile ?: return true
         val freeMb = probe.usableSpace / (1024L * 1024L)
         if (freeMb <= 0L) return true // unknown filesystem stats — don't falsely block
-        return freeMb >= (approxSizeMb * 2L + 100L)
+        return freeMb >= (approxSizeMb.coerceAtLeast(1) * 2L + 100L)
     }
 
     private fun update(id: String, state: ItemState) {
@@ -88,22 +88,27 @@ object OptionalAssetDownloader {
         destFile.parentFile?.mkdirs()
         val tmp = File(destFile.parentFile, "${destFile.name}.tmp")
         var total = 0L
-        GZIPInputStream(FileInputStream(gzFile)).use { input ->
-            FileOutputStream(tmp).use { output ->
-                val buf = ByteArray(16 * 1024)
-                while (true) {
-                    val n = input.read(buf)
-                    if (n <= 0) break
-                    output.write(buf, 0, n)
-                    total += n
+        try {
+            GZIPInputStream(FileInputStream(gzFile)).use { input ->
+                FileOutputStream(tmp).use { output ->
+                    val buf = ByteArray(16 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        output.write(buf, 0, n)
+                        total += n
+                    }
                 }
             }
-        }
-        if (!tmp.renameTo(destFile)) {
-            tmp.copyTo(destFile, overwrite = true)
+            if (!tmp.renameTo(destFile)) {
+                tmp.copyTo(destFile, overwrite = true)
+                tmp.delete()
+            }
+            return total
+        } catch (t: Throwable) {
             tmp.delete()
+            throw t
         }
-        return total
     }
 
     fun downloadOne(

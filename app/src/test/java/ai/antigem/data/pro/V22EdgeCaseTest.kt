@@ -37,7 +37,7 @@ class V22EdgeCaseTest {
             val missingHome = File(parent, "does-not-exist-yet")
             // Parent exists and has space, so models should be MISSING, not falsely LOW_STORAGE
             val states = LocalModelRegistry.inspectAll(missingHome)
-            assertEquals(5, states.size)
+            assertEquals(6, states.size)
             assertTrue(states.all { it.status == LocalModelRegistry.Status.MISSING })
 
             // Explicit unknown/zero free space must return MISSING, not LOW_STORAGE
@@ -174,5 +174,67 @@ class V22EdgeCaseTest {
         assertFalse(OptionalAssetDownloader.isHuggingFaceHost("https://evil-huggingface.co/steal"))
         assertFalse(OptionalAssetDownloader.isHuggingFaceHost("https://github.com/snakers4/silero-vad"))
         assertFalse(OptionalAssetDownloader.isHuggingFaceHost("http://huggingface.co/insecure"))
+    }
+
+    @Test
+    fun bloodshotHelperValidatesFlagsAndGeneratesTemplate() {
+        val args = BloodshotHelper.buildStillArgs(
+            binaryPath = "/bin/bloodshot",
+            atSeconds = 1.25,
+            params = mapOf("glaze" to "0.4", "bad;key" to "rm -rf /", "exposure" to "1.2")
+        )
+        assertEquals(listOf("/bin/bloodshot", "--still", "--at", "1.25", "--set", "glaze=0.4", "--set", "exposure=1.2"), args)
+        assertEquals(listOf("/bin/bloodshot", "qa"), BloodshotHelper.buildQaArgs("/bin/bloodshot"))
+
+        val (ok, tpl) = CompactToolDispatcher.dispatchLocal("bloodshot_template", "Demo \"Ad\"\nLine2")
+        assertTrue(ok)
+        assertTrue(tpl.contains("Demo Ad Line2"))
+        assertTrue(tpl.contains("BeatGrid.new"))
+    }
+
+    @Test
+    fun v27MathAndWorkflowEdgeCases() {
+        // RFC 6598 CGNAT / Tailscale blocked; 100.128.0.1 allowed
+        assertFalse(BloodBrowserMcpHelper.isSafePublicUrl("http://100.64.0.1/status"))
+        assertFalse(BloodBrowserMcpHelper.isSafePublicUrl("http://100.127.255.254/"))
+        assertTrue(BloodBrowserMcpHelper.isSafePublicUrl("http://100.128.0.1/docs"))
+
+        // Bloodshot NaN/Infinity safe fallback (Locale.US decimal)
+        val nanArgs = BloodshotHelper.buildStillArgs("/bin/bloodshot", Double.NaN)
+        assertEquals(listOf("/bin/bloodshot", "--still", "--at", "0.00"), nanArgs)
+        val infTpl = BloodshotHelper.starterBeatTitleTemplate("Demo", Double.POSITIVE_INFINITY)
+        assertTrue(infTpl.contains("const BPM = 120.0;"))
+
+        // VideoVerifyGate NaN/Infinity guards
+        val badDur = VideoVerifyGate.verify("hello world", Double.NaN)
+        assertFalse(badDur.passed)
+        assertTrue(badDur.issues.contains("invalid duration"))
+
+        val nanSilence = VideoVerifyGate.verify(
+            "word one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen",
+            durationSeconds = 10.0,
+            silenceSeconds = Double.NaN
+        )
+        assertTrue(nanSilence.passed)
+
+        val (okDisp, dispReport) = CompactToolDispatcher.dispatchLocal(
+            "video_verify",
+            "NaN|word one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen"
+        )
+        assertTrue(okDisp)
+        assertTrue(dispReport.startsWith("PASS"))
+
+        // Corrupt gzip must clean up .tmp file
+        val dir = kotlin.io.path.createTempDirectory("antipro-v27-gz").toFile()
+        try {
+            val badGz = File(dir, "bad.gz").apply { writeText("not a real gzip stream") }
+            val dest = File(dir, "out.bin")
+            val threw = runCatching { OptionalAssetDownloader.gunzipToFile(badGz, dest) }.isFailure
+            assertTrue(threw)
+            assertFalse(File(dir, "out.bin.tmp").exists())
+            assertFalse(dest.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }

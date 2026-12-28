@@ -31,18 +31,19 @@ object VideoVerifyGate {
         val issues = ArrayList<String>()
         val clean = transcript.trim()
         val words = if (clean.isEmpty()) emptyList() else clean.split(Regex("""\s+""")).filter { it.isNotBlank() }
-        val wpm = if (durationSeconds > 1.0) ((words.size / durationSeconds) * 60.0).toInt() else 0
+        val safeDuration = if (durationSeconds.isFinite()) durationSeconds else 0.0
+        val wpm = if (safeDuration > 1.0) ((words.size / safeDuration) * 60.0).toInt() else 0
 
         if (words.isEmpty()) {
             issues.add("empty transcript")
         }
-        if (durationSeconds <= 0.0) {
+        if (safeDuration <= 0.0) {
             issues.add("invalid duration")
         } else {
             if (wpm in 1..69) issues.add("pace too slow ($wpm WPM)")
             if (wpm > 220) issues.add("pace too fast ($wpm WPM)")
-            val safeSilence = silenceSeconds.coerceIn(0.0, durationSeconds)
-            val silenceRatio = (safeSilence / durationSeconds).coerceIn(0.0, 1.0)
+            val safeSilence = if (silenceSeconds.isFinite()) silenceSeconds.coerceIn(0.0, safeDuration) else 0.0
+            val silenceRatio = (safeSilence / safeDuration).coerceIn(0.0, 1.0)
             if (silenceRatio > 0.35) issues.add("high silence ratio (${(silenceRatio * 100).toInt()}%)")
         }
 

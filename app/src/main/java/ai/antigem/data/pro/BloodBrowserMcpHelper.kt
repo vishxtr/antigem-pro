@@ -33,6 +33,7 @@ object BloodBrowserMcpHelper {
             val a = parts[0].toInt()
             val b = parts[1].toInt()
             if (a == 0 || a == 10 || a == 127) return true
+            if (a == 100 && b in 64..127) return true // RFC 6598 CGNAT / Tailscale
             if (a == 169 && b == 254) return true
             if (a == 172 && b in 16..31) return true
             if (a == 192 && b == 168) return true
@@ -120,12 +121,33 @@ object BloodBrowserMcpHelper {
         val args = buildMarkdownFetchArgs(bin.absolutePath, url) ?: return false to "BLOCKED_UNSAFE_URL"
         return runCatching {
             val proc = ProcessBuilder(args).redirectErrorStream(true).start()
+            val outBuf = java.io.ByteArrayOutputStream()
+            val reader = Thread({
+                runCatching {
+                    val buf = ByteArray(8 * 1024)
+                    val maxRead = (maxChars.coerceAtLeast(200) * 4).coerceAtMost(256 * 1024)
+                    var total = 0
+                    proc.inputStream.use { inp ->
+                        while (true) {
+                            val n = inp.read(buf)
+                            if (n <= 0) break
+                            if (total < maxRead) {
+                                val take = minOf(n, maxRead - total)
+                                outBuf.write(buf, 0, take)
+                                total += take
+                            }
+                        }
+                    }
+                }
+            }, "blood-fetch-reader").apply { isDaemon = true; start() }
             val finished = proc.waitFor(timeoutSec.coerceIn(1L, 60L), TimeUnit.SECONDS)
             if (!finished) {
                 proc.destroyForcibly()
+                reader.join(250L)
                 return false to "TIMEOUT after ${timeoutSec.coerceIn(1L, 60L)}s"
             }
-            val raw = proc.inputStream.bufferedReader().use { it.readText() }
+            reader.join(500L)
+            val raw = outBuf.toString(Charsets.UTF_8.name())
             if (proc.exitValue() != 0) {
                 return false to "EXIT_${proc.exitValue()}: ${raw.take(300).trim()}"
             }
