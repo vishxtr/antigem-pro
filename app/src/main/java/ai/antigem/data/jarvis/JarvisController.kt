@@ -403,9 +403,11 @@ object JarvisController {
                                     quietUntil = 0L
                                     listenAfterRequested = false
                                     bargeInMonitor.stop()
-                                    // Give Android AudioFlinger ~120ms to free AudioRecord before SpeechRecognizer opens mic
-                                    delay(120)
-                                    if (!listening.value) startListening(origin = Origin.FOLLOWUP)
+                                    // Give Android AudioFlinger ~180ms to free AudioRecord/MODE_IN_COMMUNICATION before SpeechRecognizer opens mic
+                                    delay(180)
+                                    if (!listening.value && _phase.value != Phase.OFF && JarvisPreferences.enabled.value) {
+                                        startListening(origin = Origin.FOLLOWUP)
+                                    }
                                 }
                             }
                         }
@@ -1098,7 +1100,9 @@ object JarvisController {
     private val continuation = setOf(
         "and", "but", "or", "so", "because", "the", "a", "an", "to", "of", "with", "for", "um", "uh", "like", "then", "if",
         "which", "that", "my", "your", "in", "on", "at", "is", "are", "about", "also", "plus", "into", "from", "when", "while",
-        "than", "just", "please", "maybe", "can", "could", "should", "would", "will", "this", "these", "those", "its", "our"
+        "than", "just", "please", "maybe", "can", "could", "should", "would", "will", "this", "these", "those", "its", "our",
+        // Hinglish / Hindi mid-thought continuation words
+        "aur", "lekin", "kyunki", "kyuki", "toh", "ki", "ya", "matlab", "phir", "fir", "agar", "jab", "yaani"
     )
 
     private val turnEndDetector = ai.antigem.data.voice.FullDuplexBargeInMonitor.TurnEndDetector()
@@ -1115,8 +1119,8 @@ object JarvisController {
         if (origin == Origin.ASK || expectingReply) { if (words.size <= 3) f *= 0.6 }
         else if (words.size <= 2) f *= 1.25
         val computed = (base * f).toLong().coerceIn(500, 6000)
-        val turnMin = turnEndDetector.requiredSilenceMs(text)
-        return maxOf(computed, if (turnMin > base) turnMin else computed)
+        val turnMin = turnEndDetector.requiredSilenceMs(text, baseOverrideMs = base).coerceAtMost(6000)
+        return maxOf(computed, turnMin)
     }
 
     /** A cancel phrase ended the sentence: nothing is sent. */

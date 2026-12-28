@@ -53,4 +53,37 @@ class FullDuplexBargeInTest {
         }
         assertTrue(firedCount == 1)
     }
+
+    @Test
+    fun adaptsNoiseFloorOnLoudNonSpeechNoise() {
+        val d = FullDuplexBargeInMonitor.BargeInDetector(
+            thresholdRms = 1_150.0,
+            requiredSpeechFrames = 6,
+            echoGuardMs = 350L
+        )
+        d.reset(nowMs = 0L)
+
+        // Loud ceiling fan / hiss rejected by high ZCR must still raise noise floor EMA
+        repeat(10) { i ->
+            assertFalse(d.onFrame(rms = 1_300.0, nowMs = 400L + i * 20L, zcr = 0.60))
+        }
+        assertTrue("Expected noise floor > 1000.0, got ${d.currentNoiseFloorRms()}", d.currentNoiseFloorRms() > 1_000.0)
+    }
+
+    @Test
+    fun turnEndDetectorHandlesHinglishAndBaseOverride() {
+        val t = FullDuplexBargeInMonitor.TurnEndDetector()
+        assertTrue(t.isIncomplete("aur"))
+        assertTrue(t.isIncomplete("and"))
+        assertTrue(t.isIncomplete("open file lekin"))
+        assertTrue(t.isIncomplete("check karo matlab"))
+        assertTrue(t.isIncomplete("wait,"))
+        assertFalse(t.isIncomplete("open settings now"))
+
+        // Scales above baseOverrideMs=1500 so Hinglish pauses are NOT ignored
+        val scaled = t.requiredSilenceMs("aur", baseOverrideMs = 1_500L)
+        assertTrue("Expected scaled >= 2700, got $scaled", scaled >= 2_700L)
+        val normal = t.requiredSilenceMs("open settings now", baseOverrideMs = 1_500L)
+        assertTrue("Expected normal == 1500, got $normal", normal == 1_500L)
+    }
 }

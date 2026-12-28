@@ -2,16 +2,16 @@
 
 **AntiGem Pro** is a high-speed, local-first, side-by-side fork of [AntiGem](https://github.com/antigem/antigem) featuring a **16 KB aligned Rust hot-path core (`libantipro_core.so` v0.3.0)**, **token-efficient multi-agent coordination**, **automatic quota failover**, **low-bandwidth zero-beep voice**, **outbound security/redaction**, and an **offline Pro Suite**.
 
-> **Latest Release:** [`v3.0.0-antipro.27`](https://github.com/vishxtr/antigem-pro/releases/tag/v3.0.0-antipro.27)
-> **Direct APK Download:** https://github.com/vishxtr/antigem-pro/raw/apk-releases/AntiGem-Pro-v3.0.0-antipro.27-arm64.apk
+> **Latest Release:** [`v3.0.0-antipro.28`](https://github.com/vishxtr/antigem-pro/releases/tag/v3.0.0-antipro.28)
+> **Direct APK Download:** https://github.com/vishxtr/antigem-pro/raw/apk-releases/AntiGem-Pro-v3.0.0-antipro.28-arm64.apk
 
 ---
 
 ## Install & Upgrade Safety
 - **Package ID:** `ai.antipro` (installs **side-by-side** alongside official `ai.antigem` and `rs.antigem` — never overwrites them)
 - **Target ABI:** `arm64-v8a` (optimized for Android 15 devices such as Moto G54 5G)
-- **APK Size:** `90,831,323` bytes (`86.62 MB`)
-- **APK SHA-256:** `643771bf1294b71f76bb2767ee50334143520f5eb5ac4c0443f166420e5e982e`
+- **APK Size:** `92,511,594` bytes (`88.23 MB`)
+- **APK SHA-256:** `29fb2cb01c772bf2b50a989da6f845afbe91d457f1bab6fe108f6972272c879e`
 - **Signing Cert SHA-256:** `2cb5dbe0134c99bfe94731e341eef29018a5f352696f04462ac8fced5cd7de78` (consistent across all `ai.antipro` builds — **updates in-place with zero data loss**)
 
 ---
@@ -70,14 +70,20 @@
 
 ---
 
-## Verification Evidence (`v3.0.0-antipro.27`)
+## Verification Evidence (`v3.0.0-antipro.28`)
 | Check | Result |
 |---|---|
-| Kotlin Unit Tests (`:app:testDebugUnitTest` Pro + IPC + Voice + Automation + `TermuxRelocationTest`) | **`90/90` passed** across **`25` suites** (`0` failures, `0` errors) |
+| Kotlin Unit Tests (`:app:testDebugUnitTest` Pro + IPC + Voice + Automation + `TermuxRelocationTest`) | **`92/92` passed** across **`25` suites** (`0` failures, `0` errors) |
 | Rust Core (`cargo test` in `rust/antipro_core`) | **`12/12` passed** (`0` failures) |
 | `apksigner verify` | `Verifies` (V2 `true`), cert SHA-256 `2cb5dbe0134c99bfe94731e341eef29018a5f352696f04462ac8fced5cd7de78` |
 | `zipalign -c 4` | **`OK`** |
 | Inside-APK `libantipro_core.so` ELF `LOAD` | All 4 segments **`0x4000` (16 KB aligned)** |
+
+### New in `v3.0.0-antipro.28` (Jarvis Reliability & Hinglish Voice Fixes)
+- **Barge-in OFF-state race fixed (`JarvisController`):** Never reopens mic if Jarvis was turned OFF during the handoff window; raised AudioFlinger settle delay from `120 ms` → **`180 ms`** for Dimensity 7020 / Android 15.
+- **Hinglish mid-thought pause fix (`JarvisController` + `TurnEndDetector`):** Added `aur`, `lekin`, `kyunki`, `kyuki`, `toh`, `ki`, `ya`, `matlab`, `phir`, `fir`, `agar`, `jab`, `yaani` to both `continuation` and `TurnEndDetector`, fixed single-word matching, and scaled `requiredSilenceMs(text, baseOverrideMs = base)`.
+- **Stuck "LISTENING" STT fix (`AndroidSpeechTranscriber`):** Sets `active = false` and emits an error prompt after exhausted network/unknown retries; guarantees `restoreBeep()` on `stop`/`cancel`.
+- **Fan noise floor + monotonic clock (`FullDuplexBargeInMonitor`):** Switched echo guard to `SystemClock.elapsedRealtime()` and enabled capped non-speech ZCR noise-floor adaptation (`<= thresholdRms * 1.25`) so ceiling fans adapt smoothly without loud hiss bursts poisoning subsequent speech.
 
 ### New in `v3.0.0-antipro.27` (Blood Browser `v0.1.11`, Bloodshot `v0.1.1`, UI/UX Pass & Edge-Case Hardening)
 - **Blood Browser upgraded:** `v0.1.2` → **`v0.1.11`** (`12.7 MB` `.gz` Linux `arm64`).

@@ -256,6 +256,9 @@ class AndroidSpeechTranscriber(
                     if (errorStreak <= MAX_CONSECUTIVE_ERRORS) {
                         val backoff = (1_500L * errorStreak).coerceAtMost(6_000L)
                         schedule(gen, backoff) { begin(gen, silentRestart = true) }
+                    } else {
+                        active = false
+                        this@AndroidSpeechTranscriber.onError("Speech recognition offline after retries. Tap mic to retry.")
                     }
                 }
                 else -> {
@@ -263,6 +266,9 @@ class AndroidSpeechTranscriber(
                     if (errorStreak <= MAX_CONSECUTIVE_ERRORS) {
                         val backoff = (450L * errorStreak).coerceAtMost(3_000L)
                         schedule(gen, backoff) { begin(gen, silentRestart = true) }
+                    } else {
+                        active = false
+                        this@AndroidSpeechTranscriber.onError("Speech recognizer stopped after errors. Tap mic to retry.")
                     }
                 }
             }
@@ -276,7 +282,10 @@ class AndroidSpeechTranscriber(
         paused = false
         ++sessionGen
         main.removeCallbacksAndMessages(null)
-        main.post { destroyRecognizer() }
+        main.post {
+            destroyRecognizer()
+            restoreBeep()
+        }
         onDone?.invoke(rest)
     }
 
@@ -286,7 +295,10 @@ class AndroidSpeechTranscriber(
         lastPartial = ""
         ++sessionGen
         main.removeCallbacksAndMessages(null)
-        main.post { destroyRecognizer() }
+        main.post {
+            destroyRecognizer()
+            restoreBeep()
+        }
     }
 
     override fun pauseTranscriptionSession() {

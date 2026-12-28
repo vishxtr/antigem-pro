@@ -38,7 +38,7 @@ class FullDuplexBargeInMonitor(
     fun start(preferSpeaker: Boolean = true, onBargeIn: () -> Unit): Boolean {
         if (!running.compareAndSet(false, true)) return true
         fired.set(false)
-        detector.reset(System.currentTimeMillis())
+        detector.reset(android.os.SystemClock.elapsedRealtime())
 
         val sampleRate = 16_000
         val minBuf = AudioRecord.getMinBufferSize(
@@ -79,7 +79,7 @@ class FullDuplexBargeInMonitor(
                     if (n <= 0) continue
                     val rms = ContinuousMicSession.computeRms(buf, n)
                     val zcr = computeZcr(buf, n)
-                    if (detector.onFrame(rms, System.currentTimeMillis(), zcr)) {
+                    if (detector.onFrame(rms, android.os.SystemClock.elapsedRealtime(), zcr)) {
                         if (fired.compareAndSet(false, true)) {
                             running.set(false)
                             triggered = true
@@ -182,8 +182,12 @@ class FullDuplexBargeInMonitor(
             } else {
                 consecutiveLoud = 0
                 // Slowly track ambient noise floor (fans/traffic/silence) on non-speech frames.
-                if (rms < dynamicThreshold * 0.85) {
-                    noiseFloorRms = if (floorSamples == 0) rms else (noiseFloorRms * 0.90) + (rms * 0.10)
+                // On ZCR-rejected non-speech noise (fans), cap sample so brief loud hiss bursts
+                // cannot poison the floor and swallow real user speech right afterwards.
+                val allowFloorUpdate = rms < dynamicThreshold * 0.85 || (!speechBandOk && rms <= thresholdRms * 1.25)
+                if (allowFloorUpdate) {
+                    val sample = if (!speechBandOk) rms.coerceAtMost(thresholdRms * 1.25) else rms
+                    noiseFloorRms = if (floorSamples == 0) sample else (noiseFloorRms * 0.90) + (sample * 0.10)
                     floorSamples++
                 }
             }
@@ -193,26 +197,31 @@ class FullDuplexBargeInMonitor(
 
     /**
      * Lightweight pause/end-of-turn detector. Uses a slightly longer silence window
-     * when the partial transcript ends mid-thought (trailing comma, conjunction, ellipsis)
-     * so thinking pauses don't prematurely cut off the user.
+     * when the partial transcript ends mid-thought (trailing comma, conjunction, ellipsis,
+     * EN + Hinglish) so thinking pauses don't prematurely cut off the user.
      */
     class TurnEndDetector(
         private val baseSilenceMs: Long = 650L,
         private val incompleteSilenceMs: Long = 1_350L
     ) {
-        private val incompleteSuffixes = listOf(
-            ",", "...", "…", " and", " but", " or", " because", " so",
-            " aur", " lekin", " kyunki", " toh", " ki", " ya"
+        private val incompletePunctuation = listOf(",", "...", "…")
+        private val incompleteWords = setOf(
+            "and", "but", "or", "because", "so", "if", "when", "while", "with", "for", "to",
+            "aur", "lekin", "kyunki", "kyuki", "toh", "ki", "ya", "matlab", "phir", "fir", "agar", "jab", "yaani"
         )
 
-        fun requiredSilenceMs(partialTranscript: String): Long {
+        fun isIncomplete(partialTranscript: String): Boolean {
             val clean = partialTranscript.trim().lowercase()
-            if (clean.isEmpty()) return baseSilenceMs
-            return if (incompleteSuffixes.any { clean.endsWith(it) }) {
-                incompleteSilenceMs
-            } else {
-                baseSilenceMs
-            }
+            if (clean.isEmpty()) return false
+            if (incompletePunctuation.any { clean.endsWith(it) }) return true
+            val lastWord = Regex("""[\p{L}0-9']+""").findAll(clean).lastOrNull()?.value ?: return false
+            return lastWord in incompleteWords
+        }
+
+        fun requiredSilenceMs(partialTranscript: String, baseOverrideMs: Long? = null): Long {
+            val base = (baseOverrideMs ?: baseSilenceMs).coerceAtLeast(100L)
+            val incompleteMin = maxOf(incompleteSilenceMs, (base * 18L) / 10L)
+            return if (isIncomplete(partialTranscript)) incompleteMin else base
         }
 
         fun shouldFinalize(partialTranscript: String, silenceDurationMs: Long): Boolean =
