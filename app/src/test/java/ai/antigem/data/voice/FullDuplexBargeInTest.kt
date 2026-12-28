@@ -86,4 +86,13 @@ class FullDuplexBargeInTest {
         val normal = t.requiredSilenceMs("open settings now", baseOverrideMs = 1_500L)
         assertTrue("Expected normal == 1500, got $normal", normal == 1_500L)
     }
+
+    @Test
+    fun shouldReportThinkingClearsAfterAnswer() {
+        val c = ai.antigem.data.jarvis.JarvisController
+        assertTrue(c.shouldReportThinking(isBusy = true, turnSpoke = false, hasRunningTool = false))
+        assertFalse(c.shouldReportThinking(isBusy = true, turnSpoke = true, hasRunningTool = false))
+        assertTrue(c.shouldReportThinking(isBusy = true, turnSpoke = true, hasRunningTool = true))
+        assertFalse(c.shouldReportThinking(isBusy = false, turnSpoke = false, hasRunningTool = true))
+    }
 }

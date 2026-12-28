@@ -380,11 +380,16 @@ object JarvisController {
                 val speaking = isSpeaking()
                 val isBusy = enabled && computeBusy()
                 busy.value = isBusy
+                val showThinking = isBusy && shouldReportThinking(
+                    isBusy = true,
+                    turnSpoke = turnSpoke,
+                    hasRunningTool = deriveToolStatus() != null
+                )
                 val p = when {
                     !enabled -> Phase.OFF
                     listening.value -> Phase.LISTENING
                     speaking -> Phase.SPEAKING
-                    isBusy -> Phase.THINKING
+                    showThinking -> Phase.THINKING
                     else -> Phase.IDLE
                 }
                 if (p != _phase.value) _phase.value = p
@@ -414,11 +419,14 @@ object JarvisController {
                     } else if (bargeInMonitor.isRunning()) {
                         bargeInMonitor.stop()
                     }
-                    if (wasSpeaking && !speaking) speakEndedAt = System.currentTimeMillis()
+                    if (wasSpeaking && !speaking) {
+                        speakEndedAt = System.currentTimeMillis()
+                        if (turnSpoke && deriveToolStatus() == null) agyBusyUntil = 0L
+                    }
                     wasSpeaking = speaking
                     // follow-up: listen again after Jarvis finished talking
                     val now = System.currentTimeMillis()
-                    if (speakEndedAt > 0 && !speaking && !isBusy && !listening.value && pendingAsk == null && now - speakEndedAt > 650) {
+                    if (speakEndedAt > 0 && !speaking && !showThinking && !listening.value && pendingAsk == null && now - speakEndedAt > 650) {
                         speakEndedAt = 0
                         // the model decides (jarvis_speak listen_after, or a question); "always" also listens after plain answers
                         val wanted = when (JarvisPreferences.listenAfter.value) {
@@ -430,11 +438,11 @@ object JarvisController {
                         if (wanted) startListening(origin = Origin.FOLLOWUP)
                     }
                     if (wasBusy && !isBusy) { touch(); onJarvisTurnEnded() }
-                    if (isBusy && now - lastExplicitStatusAt > 3000) {
+                    if (showThinking && now - lastExplicitStatusAt > 3000) {
                         deriveToolStatus()?.let { if (it != lastDerived) { lastDerived = it; postStatus(it, explicit = false) } }
                     }
                     val last = _steps.value.lastOrNull()
-                    if (last != null && !isBusy && !speaking && !listening.value && now - last.at > 5000) _steps.value = emptyList()
+                    if (last != null && !showThinking && !speaking && !listening.value && now - last.at > 1500) _steps.value = emptyList()
                     wasBusy = isBusy
                     // the Antigravity Jarvis chat is never on screen: read its approvals from the hub while it works
                     if (isBusy && JarvisPreferences.currentChatAgent.value == AgentKind.AGY.name && !agyRefreshing) {
@@ -467,6 +475,13 @@ object JarvisController {
 
     /** The voice Jarvis chat is working on a turn. */
     fun isVoiceChatBusy(): Boolean = computeBusy()
+
+    /**
+     * Pure-Kotlin rule: once Jarvis has already spoken the answer ([turnSpoke]), do NOT keep
+     * showing THINKING/Working unless a real non-Jarvis background tool is still running.
+     */
+    fun shouldReportThinking(isBusy: Boolean, turnSpoke: Boolean, hasRunningTool: Boolean): Boolean =
+        isBusy && (!turnSpoke || hasRunningTool)
 
     /** The user is talking to Jarvis or answering it right now (news waits). */
     fun isUserTalking(): Boolean = listening.value || pendingAsk != null
