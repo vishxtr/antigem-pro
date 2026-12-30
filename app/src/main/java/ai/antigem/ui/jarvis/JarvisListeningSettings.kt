@@ -137,14 +137,60 @@ internal fun Interruptions(open: (SettingsSection) -> Unit) {
 
 @Composable
 internal fun Recognition() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val tinyMode by ai.antigem.data.pro.TinyAsrEngine.mode.collectAsState()
+    val sttEngine by P.sttEngine.state.collectAsState()
+    val home = remember(context) { ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context) }
+    val tinyStatus = remember(home, tinyMode) { ai.antigem.data.pro.TinyAsrEngine.status(home) }
     SettingsCardRow {
-        SearchableSetting(SettingsSection.JARVIS_RECOGNITION, L.jarvis.settings.speechRecognition, hint = L.jarvis.settings.thisDeviceUsesAndroidsRecognizerAnd, keywords = "stt transcription dictation tinyasr offline") {
-            SettingsChoice(L.jarvis.settings.speechRecognition, P.sttEngine.state.collectAsState().value,
-                listOf("auto" to L.jarvis.settings.sameAsAgent, "tinyasr" to "TinyASR (Offline)", "claude" to L.common.claude, "agy" to L.common.antigravity, "android" to L.jarvis.settings.thisDevice), P.sttEngine::set)
+        SearchableSetting(
+            SettingsSection.JARVIS_RECOGNITION,
+            L.jarvis.settings.speechRecognition,
+            hint = L.jarvis.settings.thisDeviceUsesAndroidsRecognizerAnd,
+            keywords = "stt transcription dictation tinyasr offline",
+            jarvis = "jarvis_stt_engine"
+        ) {
+            SettingsChoice(
+                L.jarvis.settings.speechRecognition,
+                sttEngine,
+                listOf(
+                    "auto" to L.jarvis.settings.sameAsAgent,
+                    "tinyasr" to "TinyASR (Offline)",
+                    "claude" to L.common.claude,
+                    "agy" to L.common.antigravity,
+                    "android" to L.jarvis.settings.thisDevice
+                ),
+                onChoose = { engine ->
+                    P.sttEngine.set(engine)
+                    if (engine == "android") {
+                        ai.antigem.data.pro.TinyAsrEngine.setMode(context, ai.antigem.data.pro.TinyAsrEngine.Mode.ANDROID)
+                    } else if (engine == "tinyasr" && tinyMode == ai.antigem.data.pro.TinyAsrEngine.Mode.ANDROID) {
+                        ai.antigem.data.pro.TinyAsrEngine.setMode(context, ai.antigem.data.pro.TinyAsrEngine.Mode.AUTO_FALLBACK)
+                    }
+                }
+            )
         }
         JarvisHint(L.jarvis.settings.thisDeviceUsesAndroidsRecognizerAnd)
         SettingsRule()
-        SearchableSetting(SettingsSection.JARVIS_RECOGNITION, L.jarvis.settings.languageEGEnHiEs, keywords = "speech recognition locale") {
+        SettingsChoice(
+            "TinyASR offline mode",
+            tinyMode.id,
+            ai.antigem.data.pro.TinyAsrEngine.Mode.entries.map { it.id to it.label },
+            onChoose = { id ->
+                val chosen = ai.antigem.data.pro.TinyAsrEngine.Mode.entries.firstOrNull { it.id == id }
+                    ?: return@SettingsChoice
+                ai.antigem.data.pro.TinyAsrEngine.setMode(context, chosen)
+                when (chosen) {
+                    ai.antigem.data.pro.TinyAsrEngine.Mode.TINY_EN,
+                    ai.antigem.data.pro.TinyAsrEngine.Mode.TINY_HI -> P.sttEngine.set("tinyasr")
+                    ai.antigem.data.pro.TinyAsrEngine.Mode.ANDROID -> P.sttEngine.set("android")
+                    ai.antigem.data.pro.TinyAsrEngine.Mode.AUTO_FALLBACK -> P.sttEngine.set("auto")
+                }
+            }
+        )
+        JarvisHint("${tinyStatus.summary} · EN/HI use offline zero-beep TinyASR; Android mode is best for Hinglish.")
+        SettingsRule()
+        SearchableSetting(SettingsSection.JARVIS_RECOGNITION, L.jarvis.settings.languageEGEnHiEs, keywords = "speech recognition locale", jarvis = "jarvis_stt_language") {
             JarvisInset {
                 SettingsField(L.jarvis.settings.languageEGEnHiEs, P.sttLanguage.state.collectAsState().value, Modifier.fillMaxWidth(),
                     secret = false, changed = P.sttLanguage::set)

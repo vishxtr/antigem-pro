@@ -31,6 +31,7 @@ internal fun VoiceOutput(open: (SettingsSection) -> Unit) {
 @Composable
 internal fun VoiceEngine() {
     VoiceSettings(P.voices, chat = false)
+    JarvisHint("This screen sets voice output (TTS, e.g. NeuTTS). For offline speech input (TinyASR), go to Listening → Recognition or Control Hub → Tools.")
 }
 
 @Composable
