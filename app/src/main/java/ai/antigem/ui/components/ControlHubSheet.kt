@@ -104,7 +104,6 @@ fun ControlHubSheet(
     val memoryItems by SharedMemoryStore.items.collectAsState()
     val rulesText by SharedMemoryStore.rules.collectAsState()
     val grants by SettingsApprovalStore.grants.collectAsState()
-    val tokenSnap by TokenSavingsTracker.snapshot.collectAsState()
     val teamsPaused = TeamCore.company.value.paused
     val sharedSession = remember(activeChatId) {
         activeChatId?.let { SharedSessionStore.findByChat(it) }
@@ -881,8 +880,40 @@ fun ControlHubSheet(
                 ) {
                     item {
                         val rustVer = remember { ai.antigem.data.pro.AntiproRustCore.version() }
-                        val health = remember(auditRefresh) { ai.antigem.data.automation.DeviceHealthWatchdog.inspect(context) }
-                        val droppedLow = remember(auditRefresh) { ai.antigem.data.ipc.ProEventBus.droppedCount() }
+                        val home = remember { ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context) }
+                        var health by remember {
+                            mutableStateOf(
+                                ai.antigem.data.automation.DeviceHealthWatchdog.HealthReport(
+                                    freeBytes = -1L,
+                                    storageLevel = ai.antigem.data.automation.DeviceHealthWatchdog.StorageLevel.OK,
+                                    accessibilityEnabled = false,
+                                    shizukuAlive = false
+                                )
+                            )
+                        }
+                        var droppedLow by remember { mutableStateOf(0L) }
+                        var vadLabel by remember { mutableStateOf("…") }
+                        var modelsLine by remember { mutableStateOf("Models: …") }
+                        var bloodLine by remember { mutableStateOf("Blood: …") }
+                        androidx.compose.runtime.LaunchedEffect(auditRefresh) {
+                            val h = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                ai.antigem.data.automation.DeviceHealthWatchdog.inspect(context)
+                            }
+                            val v = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                ai.antigem.data.voice.OnnxVadAdapter.inspect(home).activeEngineLabel()
+                            }
+                            val m = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                ai.antigem.data.pro.LocalModelRegistry.summaryLine(home)
+                            }
+                            val b = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                ai.antigem.data.pro.BloodBrowserMcpHelper.statusLine(home)
+                            }
+                            health = h
+                            droppedLow = ai.antigem.data.ipc.ProEventBus.droppedCount()
+                            vadLabel = v
+                            modelsLine = m
+                            bloodLine = b
+                        }
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                             shape = RoundedCornerShape(12.dp)
@@ -908,12 +939,11 @@ fun ControlHubSheet(
                                         val rtkTokens = rtkStats.estimatedTokensSaved
                                         val rtkCmds = rtkStats.commandsCompressed
                                         val vaultEntries by ai.antigem.data.pro.ProviderVault.providers.collectAsState()
-                                        val geminiKey = remember(vaultEntries) {
-                                            ai.antigem.data.pro.ProviderVault.findGeminiApiKey(context)
-                                        }
-                                        val vadLabel = remember {
-                                            val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context)
-                                            ai.antigem.data.voice.OnnxVadAdapter.inspect(home).activeEngineLabel()
+                                        var geminiKey by remember { mutableStateOf<String?>(null) }
+                                        androidx.compose.runtime.LaunchedEffect(vaultEntries) {
+                                            geminiKey = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                ai.antigem.data.pro.ProviderVault.findGeminiApiKey(context)
+                                            }
                                         }
                                         var liveSession by remember { mutableStateOf<ai.antigem.data.voice.GeminiLiveSession?>(null) }
                                         var liveActive by remember { mutableStateOf(false) }
@@ -922,14 +952,6 @@ fun ControlHubSheet(
                                             fontSize = 11.sp,
                                             color = MaterialTheme.colorScheme.primary
                                         )
-                                        val modelsLine = remember {
-                                            val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context)
-                                            ai.antigem.data.pro.LocalModelRegistry.summaryLine(home)
-                                        }
-                                        val bloodLine = remember {
-                                            val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context)
-                                            ai.antigem.data.pro.BloodBrowserMcpHelper.statusLine(home)
-                                        }
                                         Text(
                                             "$modelsLine · $bloodLine · Presets: ${ai.antigem.data.pro.ProviderVaultPresets.ALL.size}",
                                             fontSize = 10.sp,
@@ -939,13 +961,17 @@ fun ControlHubSheet(
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             TextButton(
                                                 onClick = {
-                                                    val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context)
-                                                    val binPath = ai.antigem.data.pro.BloodBrowserMcpHelper.defaultBinaryFile(home).absolutePath
-                                                    val json = ai.antigem.data.pro.BloodBrowserMcpHelper.buildMcpConfigJson(binPath)
-                                                    val registered = ai.antigem.data.pro.BloodBrowserMcpHelper.ensureDefaultMcpConfig(home)
-                                                    proClip.setText(androidx.compose.ui.text.AnnotatedString(json))
-                                                    val note = if (registered) "Blood MCP registered & copied" else "Copied Blood MCP (install 26 MB bin first)"
-                                                    Toast.makeText(context, note, Toast.LENGTH_SHORT).show()
+                                                    scope.launch {
+                                                        val (json, registered) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                            val binPath = ai.antigem.data.pro.BloodBrowserMcpHelper.defaultBinaryFile(home).absolutePath
+                                                            val cfgJson = ai.antigem.data.pro.BloodBrowserMcpHelper.buildMcpConfigJson(binPath)
+                                                            val reg = ai.antigem.data.pro.BloodBrowserMcpHelper.ensureDefaultMcpConfig(home)
+                                                            cfgJson to reg
+                                                        }
+                                                        proClip.setText(androidx.compose.ui.text.AnnotatedString(json))
+                                                        val note = if (registered) "Blood MCP registered & copied" else "Copied Blood MCP (install 26 MB bin first)"
+                                                        Toast.makeText(context, note, Toast.LENGTH_SHORT).show()
+                                                    }
                                                 },
                                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                                             ) {
@@ -963,7 +989,8 @@ fun ControlHubSheet(
                                                 Text("Model Paths", fontSize = 10.sp)
                                             }
                                         }
-                                        if (!geminiKey.isNullOrBlank()) {
+                                        val currentGeminiKey = geminiKey
+                                        if (!currentGeminiKey.isNullOrBlank()) {
                                             TextButton(onClick = {
                                                 val appCtx = context.applicationContext
                                                 if (liveActive) {
@@ -972,7 +999,7 @@ fun ControlHubSheet(
                                                     liveActive = false
                                                     Toast.makeText(appCtx, "Gemini Live stopped", Toast.LENGTH_SHORT).show()
                                                 } else {
-                                                    val s = ai.antigem.data.voice.GeminiLiveSession(appCtx, geminiKey)
+                                                    val s = ai.antigem.data.voice.GeminiLiveSession(appCtx, currentGeminiKey)
                                                     val ok = s.start(
                                                         onError = { err ->
                                                             proActionScope.launch(kotlinx.coroutines.Dispatchers.Main) {
@@ -1062,6 +1089,7 @@ fun ControlHubSheet(
                                     Icon(Icons.Outlined.Speed, null, Modifier.size(22.dp))
                                     Spacer(Modifier.width(10.dp))
                                     Column(Modifier.weight(1f)) {
+                                        val tokenSnap by TokenSavingsTracker.snapshot.collectAsState()
                                         Text("Token Savings Meter", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                         Text(
                                             "~${tokenSnap.estimatedSavedTokens} saved · ${tokenSnap.avoidancePercent}% no-screenshot (diffs=${tokenSnap.diffReads}, compact=${tokenSnap.compactReads}, macros=${tokenSnap.macroRuns})",

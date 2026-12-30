@@ -175,15 +175,17 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
         ai.antigem.data.pro.LocalhostAuth.init(this)
         ai.antigem.data.pro.ProHindiLabels.init(this)
         ai.antigem.data.voice.FullDuplexBargeInMonitor.init(this)
-        ai.antigem.data.ipc.ProEventBus.init(proHome)
         ai.antigem.data.ipc.UnixIpcServer.start(this)
         // Defer non-critical disk reads off cold-start main thread for faster TTID
         Thread({
+            runCatching { ai.antigem.data.ipc.ProEventBus.init(proHome) }
             runCatching { ai.antigem.data.pro.SwarmBoard.init(proHome) }
             runCatching { ai.antigem.data.pro.TurnCheckpointStore.init(proHome) }
             runCatching { ai.antigem.data.pro.PropertyCrmStore.init(proHome) }
             runCatching { ai.antigem.data.pro.SelfImproveQueue.init(proHome) }
             runCatching { ai.antigem.data.pro.LocalModelRegistry.ensureDirectories(proHome) }
+            runCatching { ai.antigem.data.audio.speech.NeuTtsEngine.ensureBuiltinVoices(this, proHome) }
+            runCatching { ai.antigem.data.audio.speech.NeuTtsEngine.ensureDataAssets(this, proHome) }
             runCatching { ai.antigem.data.pro.BloodBrowserMcpHelper.ensureDefaultMcpConfig(proHome) }
             runCatching { ai.antigem.data.pro.DailyBriefingManager.schedulePeriodic(this) }
             runCatching { ai.antigem.data.automation.UiMacroStore.init(proHome) }

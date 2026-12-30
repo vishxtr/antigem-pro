@@ -76,11 +76,38 @@ internal fun ColumnScope.ControlHubToolsTab(
     var modelRefresh by remember { mutableIntStateOf(0) }
     var hfTokenInput by remember { mutableStateOf("") }
     var hfStatus by remember { mutableStateOf(OptionalAssetDownloader.maskedHfToken(context)) }
-    val modelStates = remember(modelRefresh, dlStates) {
-        LocalModelRegistry.inspectAll(toolsHome)
+    // Key disk re-scans only on download phase transitions (not byte/percent ticks) to avoid main-thread jank.
+    val phaseKey = remember(dlStates) {
+        dlStates.entries.sortedBy { it.key }.joinToString(",") { "${it.key}:${it.value.phase.name}" }
     }
-    val bloodInstalled = remember(modelRefresh, dlStates) {
-        BloodBrowserMcpHelper.isBinaryInstalled(toolsHome)
+    var modelStates by remember { mutableStateOf<List<LocalModelRegistry.ModelState>>(emptyList()) }
+    var bloodInstalled by remember { mutableStateOf(false) }
+    var neuStatus by remember {
+        mutableStateOf(
+            NeuTtsEngine.Status(
+                backboneReady = false,
+                decoderReady = false,
+                runtimeReady = false,
+                dataDirReady = false,
+                backboneBytes = 0L,
+                decoderBytes = 0L,
+                modelsDir = "",
+                cliPath = "",
+                recommendedThreads = 2
+            )
+        )
+    }
+    androidx.compose.runtime.LaunchedEffect(modelRefresh, phaseKey) {
+        val (models, blood, neu) = withContext(Dispatchers.IO) {
+            Triple(
+                LocalModelRegistry.inspectAll(toolsHome),
+                BloodBrowserMcpHelper.isBinaryInstalled(toolsHome),
+                NeuTtsEngine.status(toolsHome)
+            )
+        }
+        modelStates = models
+        bloodInstalled = blood
+        neuStatus = neu
     }
     val toolsClip = LocalClipboardManager.current
     val anyDownloading = dlStates.values.any { it.phase == OptionalAssetDownloader.Phase.DOWNLOADING }
@@ -91,7 +118,6 @@ internal fun ColumnScope.ControlHubToolsTab(
         modifier = Modifier.fillMaxWidth().weight(1f)
     ) {
         item {
-            val neuStatus = remember(modelRefresh, dlStates) { NeuTtsEngine.status(toolsHome) }
             val jarvisVoices = remember { JarvisPreferences.savedVoices() }
             val chatVoices = remember { VoiceProfiles.chat(context) }
             val jarvisProfile = jarvisVoices?.current?.collectAsState()?.value
@@ -271,25 +297,30 @@ internal fun ColumnScope.ControlHubToolsTab(
                             Text("Copy Paths", fontSize = 11.sp)
                         }
                         TextButton(onClick = {
-                            var freed = 0L
-                            context.cacheDir.listFiles()?.forEach { f ->
-                                if (f.isFile && f.name.startsWith("neutts_") && f.name.endsWith(".wav")) {
-                                    freed += f.length()
-                                    f.delete()
+                            scope.launch {
+                                val freed = withContext(Dispatchers.IO) {
+                                    var total = 0L
+                                    context.cacheDir.listFiles()?.forEach { f ->
+                                        if (f.isFile && f.name.startsWith("neutts_") && f.name.endsWith(".wav")) {
+                                            total += f.length()
+                                            f.delete()
+                                        }
+                                    }
+                                    java.io.File(toolsHome, ".agents/models").walkTopDown()
+                                        .filter { it.isFile && it.name.endsWith(".tmp") }
+                                        .forEach { f ->
+                                            total += f.length()
+                                            f.delete()
+                                        }
+                                    total
                                 }
+                                modelRefresh++
+                                Toast.makeText(
+                                    context,
+                                    "Cleaned ${OptionalAssetDownloader.formatBytesMb(freed)} cache",
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
-                            java.io.File(toolsHome, ".agents/models").walkTopDown()
-                                .filter { it.isFile && it.name.endsWith(".tmp") }
-                                .forEach { f ->
-                                    freed += f.length()
-                                    f.delete()
-                                }
-                            modelRefresh++
-                            Toast.makeText(
-                                context,
-                                "Cleaned ${OptionalAssetDownloader.formatBytesMb(freed)} cache",
-                                Toast.LENGTH_SHORT
-                            ).show()
                         }) {
                             Text("Clean Cache", fontSize = 11.sp)
                         }
