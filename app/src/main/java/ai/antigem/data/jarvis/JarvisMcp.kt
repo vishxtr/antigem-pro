@@ -2181,6 +2181,32 @@ object JarvisMcp {
             num("jarvis_voice_speed", "Speaking speed", true, 0.5f..2f, { P.ttsRate.value }, { P.ttsRate.set(it) }),
             num("jarvis_voice_pitch", "Voice pitch", true, 0.5f..2f, { P.ttsPitch.value }, { P.ttsPitch.set(it) }),
             choice("jarvis_voice_engine", "Voice engine (set up online services first in Voice output)", true, VoiceProvider.entries.map { it.id }, { P.voices.current.value.provider.id }, { P.voices.select(VoiceProvider.fromId(it)) }),
+            choice("chat_voice_engine", "Read Aloud voice engine for chat replies (android, neutts, etc.)", false, VoiceProvider.entries.map { it.id },
+                { ai.antigem.data.audio.speech.VoiceProfiles.chat(vm.getApplication()).current.value.provider.id },
+                { ai.antigem.data.audio.speech.VoiceProfiles.chat(vm.getApplication()).select(VoiceProvider.fromId(it)) }),
+            choice("jarvis_stt_engine", "Jarvis speech recognition engine: auto, tinyasr (offline zero-beep), claude, agy, or android", true,
+                listOf("auto", "tinyasr", "claude", "agy", "android"), { P.sttEngine.value }, { P.sttEngine.set(it) }),
+            textS("jarvis_stt_language", "Speech recognition language tag (e.g. en, hi, en-IN, hi-IN)", true,
+                { P.sttLanguage.value }, { P.sttLanguage.set(it.trim()) }),
+            choice("tinyasr_mode", "Offline TinyASR mode (also syncs Jarvis STT): android, tiny_en, tiny_hi, or auto", true,
+                ai.antigem.data.pro.TinyAsrEngine.Mode.entries.map { it.id },
+                { ai.antigem.data.pro.TinyAsrEngine.mode.value.id },
+                { id ->
+                    val m = ai.antigem.data.pro.TinyAsrEngine.Mode.entries.first { it.id == id }
+                    ai.antigem.data.pro.TinyAsrEngine.setMode(vm.getApplication(), m)
+                    when (m) {
+                        ai.antigem.data.pro.TinyAsrEngine.Mode.TINY_EN,
+                        ai.antigem.data.pro.TinyAsrEngine.Mode.TINY_HI -> P.sttEngine.set("tinyasr")
+                        ai.antigem.data.pro.TinyAsrEngine.Mode.ANDROID -> P.sttEngine.set("android")
+                        ai.antigem.data.pro.TinyAsrEngine.Mode.AUTO_FALLBACK -> P.sttEngine.set("auto")
+                    }
+                }),
+            bool("pro_hindi_labels", "Show Hindi labels inside AntiGem Pro Control Hub", false,
+                { ai.antigem.data.pro.ProHindiLabels.hindi.value },
+                { ai.antigem.data.pro.ProHindiLabels.setHindi(vm.getApplication(), it) }),
+            bool("quota_auto_switch", "Auto-switch coding agent on quota limit", false,
+                { ai.antigem.data.pro.QuotaWatcher.autoSwitch.value },
+                { ai.antigem.data.pro.QuotaWatcher.setAutoSwitch(vm.getApplication(), it) }),
             bool("jarvis_speak_progress", "Say short progress lines during long work", true, { P.speakProgress.value }, { P.speakProgress.set(it) }),
             bool("jarvis_auto_send", "Send by itself when the user pauses (off: only a send phrase, Send or the headset button sends)", true, { P.autoSend.value }, { P.autoSend.set(it) }),
             choice("jarvis_auto_send_style", "With auto send: smart pause (longer when unfinished) or a fixed pause", true, listOf("smart", "pause"), { if (P.sendMode.value == "pause") "pause" else "smart" }, { P.sendMode.set(it) }),
@@ -2243,13 +2269,23 @@ object JarvisMcp {
             int("jarvis_rotate_idle_minutes", "Fresh Jarvis chat after this many idle minutes (0 = never)", true, 0..1440, { P.rotateIdleMinutes.value }, { P.rotateIdleMinutes.set(it) }),
             int("jarvis_rotate_max_messages", "Fresh Jarvis chat after this many messages (0 = never)", true, 0..500, { P.rotateMaxMessages.value }, { P.rotateMaxMessages.set(it) }),
             bool("jarvis_context_in_prompt", "Send live context with every message", true, { P.contextInPrompt.value }, { P.contextInPrompt.set(it) }),
-            // ---- read only (changed by the user in Settings → Jarvis)
-            ro("jarvis_agent", "Agent that runs Jarvis") { P.agent.value.lowercase() },
-            ro("jarvis_model", "Model of the Jarvis chat") { P.modelId.value.ifBlank { "default" } },
+            Setting("jarvis_agent", "Agent that runs Jarvis", "claude|agy|opencode|codex|dsh", false,
+                get = { P.agent.value.lowercase() },
+                set = { v ->
+                    val a = v.trim().lowercase()
+                    if (a in setOf("claude", "agy", "opencode", "codex", "dsh")) { P.agent.set(a.uppercase()); null }
+                    else "Use claude, agy, opencode, codex or dsh."
+                }),
+            textS("jarvis_model", "Model of the Jarvis chat (empty or default = agent default)", false,
+                { P.modelId.value.ifBlank { "default" } },
+                { v -> P.modelId.set(if (v.trim().equals("default", ignoreCase = true)) "" else v.trim()) }),
+            textS("jarvis_about_user", "The user's own notes for Jarvis", true,
+                { P.aboutUser.value },
+                { P.aboutUser.set(it) }),
+            // ---- security-gated (user-confirmed via jarvis_request_security_change or Settings → Jarvis)
             ro("jarvis_permission_policy", "Approval policy") { P.permissionPolicy.value },
             ro("jarvis_task_approvals", "Approvals inside tasks") { P.taskApprovals.value },
-            ro("jarvis_allow_setting_changes", "Jarvis may change app settings") { P.allowSettingChanges.value },
-            ro("jarvis_about_user", "The user's own notes for Jarvis (edited by the user in Settings → Jarvis; use jarvis_memory_write for your own notes)") { P.aboutUser.value.ifBlank { "(empty)" } }
+            ro("jarvis_allow_setting_changes", "Jarvis may change app settings") { P.allowSettingChanges.value }
         )
     }
 

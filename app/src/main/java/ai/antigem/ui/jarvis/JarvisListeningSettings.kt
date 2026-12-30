@@ -138,9 +138,9 @@ internal fun Interruptions(open: (SettingsSection) -> Unit) {
 @Composable
 internal fun Recognition() {
     SettingsCardRow {
-        SearchableSetting(SettingsSection.JARVIS_RECOGNITION, L.jarvis.settings.speechRecognition, hint = L.jarvis.settings.thisDeviceUsesAndroidsRecognizerAnd, keywords = "stt transcription dictation") {
+        SearchableSetting(SettingsSection.JARVIS_RECOGNITION, L.jarvis.settings.speechRecognition, hint = L.jarvis.settings.thisDeviceUsesAndroidsRecognizerAnd, keywords = "stt transcription dictation tinyasr offline") {
             SettingsChoice(L.jarvis.settings.speechRecognition, P.sttEngine.state.collectAsState().value,
-                listOf("auto" to L.jarvis.settings.sameAsAgent, "claude" to L.common.claude, "agy" to L.common.antigravity, "android" to L.jarvis.settings.thisDevice), P.sttEngine::set)
+                listOf("auto" to L.jarvis.settings.sameAsAgent, "tinyasr" to "TinyASR (Offline)", "claude" to L.common.claude, "agy" to L.common.antigravity, "android" to L.jarvis.settings.thisDevice), P.sttEngine::set)
         }
         JarvisHint(L.jarvis.settings.thisDeviceUsesAndroidsRecognizerAnd)
         SettingsRule()

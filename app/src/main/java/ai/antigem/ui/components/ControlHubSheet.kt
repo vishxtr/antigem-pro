@@ -146,19 +146,21 @@ fun ControlHubSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text("AntiGem Pro Hub", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("AntiGem Pro Hub", fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     Text(
                         text = sharedSession?.let { "Shared session: ${it.runs.size} linked run(s)" }
                             ?: "Agents, memory, safety, downloads & tools",
                         fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                     )
                 }
                 TextButton(onClick = {
                     focusManager.clearFocus()
                     onDismiss()
-                }) { Text("Done") }
+                }) { Text("Done", maxLines = 1, softWrap = false) }
             }
 
             Spacer(Modifier.height(8.dp))
@@ -205,10 +207,10 @@ fun ControlHubSheet(
                 }
             }
             PrimaryTabRow(selectedTabIndex = selectedTab) {
-                Tab(selected = selectedTab == 0, onClick = { focusManager.clearFocus(); selectedTab = 0 }, text = { Text(if (hindiOn) "एजेंट" else "Agents", maxLines = 1) })
-                Tab(selected = selectedTab == 1, onClick = { focusManager.clearFocus(); selectedTab = 1 }, text = { Text(if (hindiOn) "मेमोरी" else "Memory", maxLines = 1) })
-                Tab(selected = selectedTab == 2, onClick = { focusManager.clearFocus(); selectedTab = 2 }, text = { Text(if (hindiOn) "सुरक्षा" else "Safety", maxLines = 1) })
-                Tab(selected = selectedTab == 3, onClick = { focusManager.clearFocus(); selectedTab = 3 }, text = { Text(if (hindiOn) "टूल्स" else "Tools", maxLines = 1) })
+                Tab(selected = selectedTab == 0, onClick = { focusManager.clearFocus(); selectedTab = 0 }, text = { Text(if (hindiOn) "एजेंट" else "Agents", fontSize = 12.sp, maxLines = 1, softWrap = false) })
+                Tab(selected = selectedTab == 1, onClick = { focusManager.clearFocus(); selectedTab = 1 }, text = { Text(if (hindiOn) "मेमोरी" else "Memory", fontSize = 12.sp, maxLines = 1, softWrap = false) })
+                Tab(selected = selectedTab == 2, onClick = { focusManager.clearFocus(); selectedTab = 2 }, text = { Text(if (hindiOn) "सुरक्षा" else "Safety", fontSize = 12.sp, maxLines = 1, softWrap = false) })
+                Tab(selected = selectedTab == 3, onClick = { focusManager.clearFocus(); selectedTab = 3 }, text = { Text(if (hindiOn) "टूल्स" else "Tools", fontSize = 12.sp, maxLines = 1, softWrap = false) })
             }
 
             Spacer(Modifier.height(12.dp))

@@ -97,7 +97,7 @@ object JarvisPreferences {
     val profileSentFor = pref("profile_sent_for", "")
 
     // ---- voice input
-    /** "auto" (the Jarvis agent's own dictation), "claude", "agy" or "android". */
+    /** "auto" (the Jarvis agent's own dictation), "tinyasr", "claude", "agy" or "android". */
     val sttEngine = pref("stt_engine", "auto")
     val sttLanguage = pref("stt_language", "en")
     /** How long a pause ends your sentence. */

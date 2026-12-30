@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineScope
@@ -184,6 +185,10 @@ internal fun ColumnScope.ControlHubToolsTab(
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
+                    val chipColors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                    )
                     if (jarvisVoices != null) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -194,7 +199,8 @@ internal fun ColumnScope.ControlHubToolsTab(
                             FilterChip(
                                 selected = !jarvisIsNeu && jarvisProfile?.provider == VoiceProvider.DEVICE,
                                 onClick = { jarvisVoices.select(VoiceProvider.DEVICE) },
-                                label = { Text("Default", fontSize = 11.sp) }
+                                label = { Text("Default", fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                                colors = chipColors
                             )
                             FilterChip(
                                 selected = jarvisIsNeu,
@@ -208,7 +214,8 @@ internal fun ColumnScope.ControlHubToolsTab(
                                         ).show()
                                     }
                                 },
-                                label = { Text("NeuTTS", fontSize = 11.sp) }
+                                label = { Text("NeuTTS", fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                                colors = chipColors
                             )
                         }
                     }
@@ -224,7 +231,8 @@ internal fun ColumnScope.ControlHubToolsTab(
                                 ChatReadAloud.stop()
                                 chatVoices.select(VoiceProvider.DEVICE)
                             },
-                            label = { Text("Default", fontSize = 11.sp) }
+                            label = { Text("Default", fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                            colors = chipColors
                         )
                         FilterChip(
                             selected = chatIsNeu,
@@ -239,7 +247,8 @@ internal fun ColumnScope.ControlHubToolsTab(
                                     ).show()
                                 }
                             },
-                            label = { Text("NeuTTS", fontSize = 11.sp) }
+                            label = { Text("NeuTTS", fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                            colors = chipColors
                         )
                     }
                     val activeProfile = jarvisProfile ?: chatProfile
@@ -300,6 +309,10 @@ internal fun ColumnScope.ControlHubToolsTab(
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    val sttChipColors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -316,12 +329,31 @@ internal fun ColumnScope.ControlHubToolsTab(
                                 selected = tinyMode == m,
                                 onClick = {
                                     ai.antigem.data.pro.TinyAsrEngine.setMode(context, m)
+                                    // Keep Jarvis Speech Recognition in sync when user explicitly switches STT mode.
+                                    when (m) {
+                                        ai.antigem.data.pro.TinyAsrEngine.Mode.TINY_EN,
+                                        ai.antigem.data.pro.TinyAsrEngine.Mode.TINY_HI ->
+                                            JarvisPreferences.sttEngine.set("tinyasr")
+                                        ai.antigem.data.pro.TinyAsrEngine.Mode.ANDROID ->
+                                            JarvisPreferences.sttEngine.set("android")
+                                        ai.antigem.data.pro.TinyAsrEngine.Mode.AUTO_FALLBACK ->
+                                            JarvisPreferences.sttEngine.set("auto")
+                                    }
                                     modelRefresh++
+                                    Toast.makeText(context, "STT: ${m.label}", Toast.LENGTH_SHORT).show()
                                 },
-                                label = { Text(shortLabel, fontSize = 11.sp) }
+                                label = { Text(shortLabel, fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                                colors = sttChipColors
                             )
                         }
                     }
+                    val jarvisSttNow by JarvisPreferences.sttEngine.state.collectAsState()
+                    Text(
+                        "Active: ${tinyMode.label} · Jarvis STT: $jarvisSttNow",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                     Text(
                         "Thermal: ${ai.antigem.data.pro.ThermalGovernor.compactLabel(thermalStatus)} · " +
                             "MCP save: ~${ai.antigem.data.pro.DeferredMcpCatalog.estimatedTokensSavedPerTurn()} tok/turn · " +
@@ -416,7 +448,7 @@ internal fun ColumnScope.ControlHubToolsTab(
 
         item {
             Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -430,26 +462,32 @@ internal fun ColumnScope.ControlHubToolsTab(
                         Text(
                             if (hindiOn) "ऑटो सेटअप और डाउनलोड" else "Auto Setup & Downloads",
                             fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             "$readyCount/${modelStates.size} ready · ${OptionalAssetDownloader.formatBytesMb(totalUsedBytes)}",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                     Text(
                         "Downloads verified public assets (Silero VAD 2.1 MB + Blood Browser v0.1.11 12.7 MB) and auto-registers Blood MCP. Save a read-only HF token below to include NeuTTS Mini 1 (backbone 52 MB + decoder 24 MB).",
                         fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (anyDownloading) {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp))
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Button(
                             enabled = !anyDownloading,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             onClick = {
                                 scope.launch {
                                     val token = OptionalAssetDownloader.loadHfToken(context)
@@ -461,17 +499,22 @@ internal fun ColumnScope.ControlHubToolsTab(
                                 }
                             }
                         ) {
-                            Text(if (anyDownloading) "Downloading…" else "Setup All (Verified)", fontSize = 11.sp)
+                            Text(if (anyDownloading) "Downloading…" else "Setup All", fontSize = 11.sp, maxLines = 1, softWrap = false)
                         }
-                        TextButton(onClick = {
-                            val guide = LocalModelRegistry.installGuideText(toolsHome)
-                            toolsClip.setText(AnnotatedString(guide))
-                            Toast.makeText(context, "Copied model paths", Toast.LENGTH_SHORT).show()
-                        }) {
-                            Text("Copy Paths", fontSize = 11.sp)
+                        TextButton(
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            onClick = {
+                                val guide = LocalModelRegistry.installGuideText(toolsHome)
+                                toolsClip.setText(AnnotatedString(guide))
+                                Toast.makeText(context, "Copied model paths", Toast.LENGTH_SHORT).show()
+                            }
+                        ) {
+                            Text("Copy Paths", fontSize = 11.sp, maxLines = 1, softWrap = false)
                         }
-                        TextButton(onClick = {
-                            scope.launch {
+                        TextButton(
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            onClick = {
+                                scope.launch {
                                 val freed = withContext(Dispatchers.IO) {
                                     var total = 0L
                                     context.cacheDir.listFiles()?.forEach { f ->
@@ -496,7 +539,7 @@ internal fun ColumnScope.ControlHubToolsTab(
                                 ).show()
                             }
                         }) {
-                            Text("Clean Cache", fontSize = 11.sp)
+                            Text("Clean Cache", fontSize = 11.sp, maxLines = 1, softWrap = false)
                         }
                     }
                 }

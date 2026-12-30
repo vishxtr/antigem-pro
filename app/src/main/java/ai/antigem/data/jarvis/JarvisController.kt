@@ -1181,7 +1181,21 @@ object JarvisController {
         return when (chosen) {
             "claude" -> vm.claudeVoice
             "agy" -> vm.speechManager
-            else -> {
+            "tinyasr" -> {
+                val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(app)
+                val st = ai.antigem.data.pro.TinyAsrEngine.status(home)
+                val effective = if (st.mode == ai.antigem.data.pro.TinyAsrEngine.Mode.ANDROID) {
+                    st.copy(mode = ai.antigem.data.pro.TinyAsrEngine.Mode.AUTO_FALLBACK)
+                } else st
+                val resolved = ai.antigem.data.pro.TinyAsrEngine.resolveBackend(effective, JarvisPreferences.sttLanguage.value)
+                when {
+                    resolved == ai.antigem.data.pro.TinyAsrEngine.Mode.TINY_EN ||
+                        resolved == ai.antigem.data.pro.TinyAsrEngine.Mode.TINY_HI -> tinyAsrStt
+                    st.jniReady && st.anyPackReady -> tinyAsrStt
+                    else -> androidStt
+                }
+            }
+            "android" -> {
                 val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(app)
                 val st = ai.antigem.data.pro.TinyAsrEngine.status(home)
                 val resolved = ai.antigem.data.pro.TinyAsrEngine.resolveBackend(st, JarvisPreferences.sttLanguage.value)
@@ -1189,6 +1203,7 @@ object JarvisController {
                     resolved == ai.antigem.data.pro.TinyAsrEngine.Mode.TINY_HI
                 ) tinyAsrStt else androidStt
             }
+            else -> androidStt
         }
     }
 
