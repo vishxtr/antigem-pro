@@ -331,6 +331,14 @@ internal fun EmptyState(icon: ImageVector, title: String, hint: String? = null, 
     }
 }
 
+/**
+ * App-lived main-immediate scope for netcap bottom-sheet and dialog actions.
+ * Prevents `CancellationException` when `onDismiss()` removes the sheet/dialog right after tap.
+ */
+internal val netActionScope = kotlinx.coroutines.CoroutineScope(
+    kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate
+)
+
 /** Runs [block], showing its error as a toast. */
 internal suspend fun <T> netTry(block: suspend () -> T): T? = try {
     block()

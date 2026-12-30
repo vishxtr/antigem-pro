@@ -502,14 +502,13 @@ private fun PrivacyApp(a: JSONObject) {
 @Composable
 internal fun ApiFlowMenu(r: NetRow, session: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var save by remember { mutableStateOf(false) }
     if (save) { SaveFlowDialog(r, session) { save = false; onDismiss() }; return }
     AppModalBottomSheet(onDismissRequest = onDismiss, containerColor = AppColors.surface) {
         @Composable
         fun item(icon: ImageVector, text: String, close: Boolean = true, action: suspend () -> Unit) {
             Row(
-                Modifier.fillMaxWidth().clickable { scope.launch { netTry { action() } }; if (close) onDismiss() }.padding(horizontal = 18.dp, vertical = 12.dp),
+                Modifier.fillMaxWidth().clickable { netActionScope.launch { netTry { action() } }; if (close) onDismiss() }.padding(horizontal = 18.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(icon, null, tint = AppColors.onBackground, modifier = Modifier.size(20.dp))

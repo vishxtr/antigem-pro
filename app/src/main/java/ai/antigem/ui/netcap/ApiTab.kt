@@ -255,7 +255,6 @@ private fun Chip(icon: ImageVector, text: String, highlight: Boolean = false, on
 private fun ItemActions(item: ApiClient.Item, onDismiss: () -> Unit, ask: (String, String, suspend (String) -> Unit) -> Unit) {
     val host = LocalNetHost.current
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var moving by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     if (moving) { MoveDialog(item) { moving = false; onDismiss() }; return }
@@ -265,7 +264,7 @@ private fun ItemActions(item: ApiClient.Item, onDismiss: () -> Unit, ask: (Strin
             title = { Text(L.netcap.api.deleteTitle(item.name)) },
             text = { Text(if (item.isRequest) L.netcap.api.deleteRequestText else L.netcap.api.deleteFolderText(countRequests(item))) },
             confirmButton = {
-                TextButton(onClick = { confirmDelete = false; onDismiss(); scope.launch { netTry { ApiClient.delete(item.id) }; ApiUi.reload() } }) {
+                TextButton(onClick = { confirmDelete = false; onDismiss(); netActionScope.launch { netTry { ApiClient.delete(item.id) }; ApiUi.reload() } }) {
                     Text(L.common.delete, color = AppColors.danger)
                 }
             },
@@ -279,7 +278,7 @@ private fun ItemActions(item: ApiClient.Item, onDismiss: () -> Unit, ask: (Strin
         @Composable
         fun row(icon: ImageVector, text: String, color: Color = AppColors.onBackground, close: Boolean = true, action: suspend () -> Unit) {
             Row(
-                Modifier.fillMaxWidth().clickable { scope.launch { netTry { action() } }; if (close) onDismiss() }.padding(horizontal = 18.dp, vertical = 12.dp),
+                Modifier.fillMaxWidth().clickable { netActionScope.launch { netTry { action() } }; if (close) onDismiss() }.padding(horizontal = 18.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(icon, null, tint = color, modifier = Modifier.size(20.dp))

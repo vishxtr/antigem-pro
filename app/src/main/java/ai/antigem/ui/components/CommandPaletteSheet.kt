@@ -49,6 +49,7 @@ data class CommandPaletteAction(
     val category: String,
     val hint: String = "",
     val icon: ImageVector,
+    val keepOpen: Boolean = false,
     val onRun: () -> Unit
 )
 
@@ -139,8 +140,12 @@ fun CommandPaletteSheet(
                                 .clickable {
                                     focusManager.clearFocus()
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onDismiss()
-                                    action.onRun()
+                                    if (action.keepOpen) {
+                                        action.onRun()
+                                    } else {
+                                        onDismiss()
+                                        action.onRun()
+                                    }
                                 }
                                 .padding(horizontal = 8.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically

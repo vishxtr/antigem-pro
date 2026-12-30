@@ -24,7 +24,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import ai.antigem.data.automation.TokenSavingsTracker
@@ -91,7 +90,8 @@ fun ProCommandPaletteHost(
                     label = "Open Control Hub",
                     category = "Hub",
                     hint = "Agents, fallback order & Swarm board",
-                    icon = Icons.Outlined.Dashboard
+                    icon = Icons.Outlined.Dashboard,
+                    keepOpen = true
                 ) {
                     hubTab = 0
                     showHub = true
@@ -103,7 +103,8 @@ fun ProCommandPaletteHost(
                     label = "Shared Memory & Rules",
                     category = "Hub",
                     hint = "Shared across all 5 coding agents",
-                    icon = Icons.Outlined.Memory
+                    icon = Icons.Outlined.Memory,
+                    keepOpen = true
                 ) {
                     hubTab = 1
                     showHub = true
@@ -115,9 +116,23 @@ fun ProCommandPaletteHost(
                     label = "Savings, Profiles & Safety",
                     category = "Hub",
                     hint = TokenSavingsTracker.summaryText(),
-                    icon = Icons.Outlined.Speed
+                    icon = Icons.Outlined.Speed,
+                    keepOpen = true
                 ) {
                     hubTab = 2
+                    showHub = true
+                }
+            )
+            add(
+                CommandPaletteAction(
+                    id = "open_control_hub_tools",
+                    label = "Tools: TinyASR, NeuTTS & uv",
+                    category = "Hub",
+                    hint = "Offline STT/TTS, CodeGraph, models & MCP",
+                    icon = Icons.Outlined.Tune,
+                    keepOpen = true
+                ) {
+                    hubTab = 3
                     showHub = true
                 }
             )
@@ -198,9 +213,13 @@ fun ProCommandPaletteHost(
                     hint = "Aria, Dex, Nova, Vance, Echo & Sage",
                     icon = Icons.Outlined.Groups
                 ) {
-                    val msg = JarvisTeams.applyBlueprint(context)
-                        .getOrElse { it.message ?: "Blueprint failed" }
-                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                    proActionScope.launch {
+                        val msg = JarvisTeams.applyBlueprint(appCtx)
+                            .getOrElse { it.message ?: "Blueprint failed" }
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(appCtx, msg, Toast.LENGTH_LONG).show()
+                        }
+                    }
                 }
             )
 
@@ -212,19 +231,23 @@ fun ProCommandPaletteHost(
                     hint = if (teamsPaused) "Restart autonomous turns" else "Hold all team work",
                     icon = if (teamsPaused) Icons.Outlined.PlayCircle else Icons.Outlined.PauseCircle
                 ) {
-                    val msg = JarvisTeams.setPaused(!teamsPaused)
-                        .getOrElse { it.message ?: "Teams not ready" }
-                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    proActionScope.launch {
+                        val msg = JarvisTeams.setPaused(!teamsPaused)
+                            .getOrElse { it.message ?: "Teams not ready" }
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(appCtx, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    }
                 }
             )
 
-            add(CommandPaletteAction("nav_ide", "Open IDE / Code Editor", "Jump", "", Icons.Outlined.Code, onOpenIde))
-            add(CommandPaletteAction("nav_terminal", "Open Linux Terminal", "Jump", "", Icons.Outlined.Terminal, onOpenTerminal))
-            add(CommandPaletteAction("nav_browser", "Open Built-in Browser", "Jump", "", Icons.Outlined.Language, onOpenBrowser))
-            onOpenNotes?.let { add(CommandPaletteAction("nav_notes", "Open Notes", "Jump", "", Icons.Outlined.StickyNote2, it)) }
-            onOpenFiles?.let { add(CommandPaletteAction("nav_files", "Open Files", "Jump", "", Icons.Outlined.Folder, it)) }
-            add(CommandPaletteAction("nav_themes", "Themes & Appearance", "Customize", "", Icons.Outlined.Palette, onOpenThemes))
-            add(CommandPaletteAction("nav_jarvis", "Jarvis Voice & Control Settings", "Settings", "", Icons.Outlined.Tune, onOpenJarvisSettings))
+            add(CommandPaletteAction("nav_ide", "Open IDE / Code Editor", "Jump", "", Icons.Outlined.Code, onRun = onOpenIde))
+            add(CommandPaletteAction("nav_terminal", "Open Linux Terminal", "Jump", "", Icons.Outlined.Terminal, onRun = onOpenTerminal))
+            add(CommandPaletteAction("nav_browser", "Open Built-in Browser", "Jump", "", Icons.Outlined.Language, onRun = onOpenBrowser))
+            onOpenNotes?.let { add(CommandPaletteAction("nav_notes", "Open Notes", "Jump", "", Icons.Outlined.StickyNote2, onRun = it)) }
+            onOpenFiles?.let { add(CommandPaletteAction("nav_files", "Open Files", "Jump", "", Icons.Outlined.Folder, onRun = it)) }
+            add(CommandPaletteAction("nav_themes", "Themes & Appearance", "Customize", "", Icons.Outlined.Palette, onRun = onOpenThemes))
+            add(CommandPaletteAction("nav_jarvis", "Jarvis Voice & Control Settings", "Settings", "", Icons.Outlined.Tune, onRun = onOpenJarvisSettings))
             add(
                 CommandPaletteAction(
                     id = "undo_last_setting",
@@ -243,10 +266,14 @@ fun ProCommandPaletteHost(
                 }
             )
             add(CommandPaletteAction("nav_teams_info", "Teams Status Summary", "Teams", "Show active members & tasks", Icons.Outlined.Groups) {
-                val summary = JarvisTeams.overview().lineSequence().take(3).joinToString(" · ")
-                Toast.makeText(context, summary, Toast.LENGTH_LONG).show()
+                proActionScope.launch {
+                    val summary = JarvisTeams.overview().lineSequence().take(3).joinToString(" · ")
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(appCtx, summary, Toast.LENGTH_LONG).show()
+                    }
+                }
             })
-            add(CommandPaletteAction("nav_settings", "All Settings", "Settings", "", Icons.Outlined.Settings, onOpenSettings))
+            add(CommandPaletteAction("nav_settings", "All Settings", "Settings", "", Icons.Outlined.Settings, onRun = onOpenSettings))
         }
     }
 

@@ -522,7 +522,6 @@ private fun SelectionBar() {
 internal fun RowActionsSheet(r: NetRow, onDismiss: () -> Unit) {
     val host = LocalNetHost.current
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var repeat by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf(false) }
     var save by remember { mutableStateOf(false) }
@@ -536,12 +535,12 @@ internal fun RowActionsSheet(r: NetRow, onDismiss: () -> Unit) {
                 markColors.forEach { c ->
                     Box(
                         Modifier.size(26.dp).clip(CircleShape).background(markColor(c)!!)
-                            .clickable { scope.launch { netTry { NetStore.mark(listOf(r.id), color = if (r.color == c) "" else c) } }; onDismiss() },
+                            .clickable { netActionScope.launch { netTry { NetStore.mark(listOf(r.id), color = if (r.color == c) "" else c) } }; onDismiss() },
                         contentAlignment = Alignment.Center
                     ) { if (r.color == c) Icon(Icons.Outlined.Check, null, tint = Color.White, modifier = Modifier.size(16.dp)) }
                 }
                 if (r.color.isNotEmpty()) {
-                    TextButton(onClick = { scope.launch { netTry { NetStore.mark(listOf(r.id), color = "") } }; onDismiss() }) { Text(L.netcap.ui.noColor) }
+                    TextButton(onClick = { netActionScope.launch { netTry { NetStore.mark(listOf(r.id), color = "") } }; onDismiss() }) { Text(L.netcap.ui.noColor) }
                 }
             }
             HorizontalDivider(color = AppColors.border)
@@ -550,7 +549,7 @@ internal fun RowActionsSheet(r: NetRow, onDismiss: () -> Unit) {
             fun item(icon: ImageVector, text: String, color: Color = AppColors.onBackground, enabled: Boolean = true, close: Boolean = true, action: suspend () -> Unit) {
                 if (!enabled) return
                 Row(
-                    Modifier.fillMaxWidth().clickable { scope.launch { netTry { action() } }; if (close) onDismiss() }.padding(horizontal = 18.dp, vertical = 12.dp),
+                    Modifier.fillMaxWidth().clickable { netActionScope.launch { netTry { action() } }; if (close) onDismiss() }.padding(horizontal = 18.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(icon, null, tint = color, modifier = Modifier.size(20.dp))
@@ -653,7 +652,6 @@ internal fun ruleFrom(r: NetRow, type: String): JSONObject {
 
 @Composable
 private fun RepeatDialog(r: NetRow, onDismiss: () -> Unit) {
-    val scope = rememberCoroutineScope()
     var count by remember { mutableStateOf("10") }
     var interval by remember { mutableStateOf("0") }
     var parallel by remember { mutableStateOf("1") }
@@ -672,7 +670,7 @@ private fun RepeatDialog(r: NetRow, onDismiss: () -> Unit) {
                 val c = count.toIntOrNull()?.coerceIn(1, 1000) ?: 1
                 val body = JSONObject().put("from", "f${r.id}").put("repeat", JSONObject().put("count", c)
                     .put("interval_ms", interval.toIntOrNull() ?: 0).put("concurrency", (parallel.toIntOrNull() ?: 1).coerceIn(1, 16)))
-                scope.launch { netTry { sentToast(NetcapApi.post("/v1/ui/send", body)) } }
+                netActionScope.launch { netTry { sentToast(NetcapApi.post("/v1/ui/send", body)) } }
                 onDismiss()
             }) { Text(L.common.send) }
         },
@@ -682,14 +680,13 @@ private fun RepeatDialog(r: NetRow, onDismiss: () -> Unit) {
 
 @Composable
 internal fun NoteDialog(r: NetRow, onDismiss: () -> Unit) {
-    val scope = rememberCoroutineScope()
     var text by remember { mutableStateOf(r.note) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(L.netcap.ui.note) },
         text = { OutlinedTextField(text, { text = it }, modifier = Modifier.fillMaxWidth(), minLines = 2) },
         confirmButton = {
-            TextButton(onClick = { scope.launch { netTry { NetStore.mark(listOf(r.id), note = text.trim()) } }; onDismiss() }) { Text(L.common.save) }
+            TextButton(onClick = { netActionScope.launch { netTry { NetStore.mark(listOf(r.id), note = text.trim()) } }; onDismiss() }) { Text(L.common.save) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(L.common.cancel) } }
     )
