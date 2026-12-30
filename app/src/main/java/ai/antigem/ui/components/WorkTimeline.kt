@@ -52,7 +52,7 @@ internal fun Modifier.workConnector(expanded: Boolean): Modifier {
 
 @Composable
 internal fun Modifier.workShimmer(active: Boolean): Modifier {
-    if (!active) return this
+    if (!active || ai.antigem.data.pro.ThermalGovernor.shouldPauseDecorativeAnimations()) return this
     val highlight = MaterialTheme.colorScheme.onSurface
     val transition = rememberInfiniteTransition(label = "work")
     val phase = transition.animateFloat(

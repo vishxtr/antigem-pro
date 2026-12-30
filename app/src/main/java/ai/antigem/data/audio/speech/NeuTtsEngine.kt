@@ -238,7 +238,7 @@ object NeuTtsEngine {
         val data = dataDir(homeDir)
         val bbBytes = if (bb.isFile) bb.length() else 0L
         val decBytes = if (dec.isFile) dec.length() else 0L
-        val threads = LocalModelRegistry.recommendedMobileThreads(Runtime.getRuntime().availableProcessors())
+        val threads = ai.antigem.data.pro.ThermalGovernor.recommendedThreads(Runtime.getRuntime().availableProcessors())
         val jniReady = NeuTtsJni.available
         return Status(
             backboneReady = bbBytes >= MIN_BACKBONE_BYTES,

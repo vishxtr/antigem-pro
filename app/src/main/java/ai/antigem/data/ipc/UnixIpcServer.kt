@@ -469,26 +469,38 @@ object UnixIpcServer {
                     if (query.isEmpty()) {
                         JSONObject().put("ok", false).put("error", "Empty query")
                     } else {
-                        val res = kotlinx.coroutines.runBlocking {
-                            ai.antigem.data.web.WebSearchManager.search(query, maxResults)
-                        }
-                        res.fold(
-                            onSuccess = { list ->
-                                val arr = JSONArray()
-                                list.forEach { r ->
-                                    arr.put(
-                                        JSONObject()
-                                            .put("title", ai.antigem.data.pro.ToolOutputTrimmer.scanAndRedactOutbound(r.title))
-                                            .put("url", r.url)
-                                            .put("snippet", ai.antigem.data.pro.ToolOutputTrimmer.scanAndRedactOutbound(r.snippet))
-                                    )
-                                }
-                                JSONObject().put("ok", true).put("count", list.size).put("results", arr)
-                            },
-                            onFailure = { e ->
-                                JSONObject().put("ok", false).put("error", e.message ?: "web search failed")
+                        val cacheKey = "$query#$maxResults"
+                        val cachedJson = ai.antigem.data.pro.ResultTtlCache.shared.get("web_search", cacheKey)
+                        if (cachedJson != null) {
+                            runCatching { JSONObject(cachedJson).put("cached", true) }.getOrElse {
+                                JSONObject().put("ok", true).put("raw", cachedJson).put("cached", true)
                             }
-                        )
+                        } else {
+                            val res = kotlinx.coroutines.runBlocking {
+                                ai.antigem.data.web.WebSearchManager.search(query, maxResults)
+                            }
+                            res.fold(
+                                onSuccess = { list ->
+                                    val arr = JSONArray()
+                                    list.forEach { r ->
+                                        arr.put(
+                                            JSONObject()
+                                                .put("title", ai.antigem.data.pro.ToolOutputTrimmer.scanAndRedactOutbound(r.title))
+                                                .put("url", r.url)
+                                                .put("snippet", ai.antigem.data.pro.ToolOutputTrimmer.scanAndRedactOutbound(r.snippet))
+                                        )
+                                    }
+                                    val payload = JSONObject().put("ok", true).put("count", list.size).put("results", arr)
+                                    if (list.isNotEmpty()) {
+                                        ai.antigem.data.pro.ResultTtlCache.shared.put("web_search", cacheKey, payload.toString())
+                                    }
+                                    payload.put("cached", false)
+                                },
+                                onFailure = { e ->
+                                    JSONObject().put("ok", false).put("error", e.message ?: "web search failed")
+                                }
+                            )
+                        }
                     }
                 }
 

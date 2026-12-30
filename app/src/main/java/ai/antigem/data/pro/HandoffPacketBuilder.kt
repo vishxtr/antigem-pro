@@ -53,6 +53,7 @@ object HandoffPacketBuilder {
             appendLine(metaToon)
             appendLine("RULE: resume without redoing finished work; inspect files first.")
             appendLine("TOOLS: ${CompactToolDispatcher.COMPACT_SCHEMA}; blood_fetch(public docs); web_search(zero-key IPC fallback)")
+            appendLine(DeferredMcpCatalog.compactIndex())
             if (input.originalGoal.isNotBlank()) {
                 appendLine("GOAL: ${input.originalGoal.trim().take(1_600)}")
             }
@@ -61,7 +62,13 @@ object HandoffPacketBuilder {
                     query = input.originalGoal,
                     maxChars = 1_200,
                     topK = 5
-                )
+                ).ifBlank {
+                    val itemsNow = SharedMemoryStore.items.value
+                    val rulesNow = SharedMemoryStore.rules.value
+                    if (itemsNow.isNotEmpty() || rulesNow.isNotBlank()) {
+                        MemoryBloatMonitor.buildRecoveryPacket(rulesNow, itemsNow, maxChars = 900)
+                    } else ""
+                }
             }
             if (memBlock.isNotBlank()) {
                 appendLine("MEM:")

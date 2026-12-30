@@ -232,6 +232,7 @@ object JarvisController {
     @Volatile private var pendingAsk: CompletableDeferred<String>? = null
     private val askMutex = Mutex()
     private val androidStt by lazy { AndroidSpeechTranscriber(app) { JarvisPreferences.sttLanguage.value } }
+    private val tinyAsrStt by lazy { TinyAsrTranscriber(app) { JarvisPreferences.sttLanguage.value } }
     private val wakeStt by lazy { AndroidSpeechTranscriber(app) { JarvisPreferences.sttLanguage.value } }
     private val bargeInMonitor by lazy { ai.antigem.data.voice.FullDuplexBargeInMonitor(app) }
     /** The chosen dictation failed: the device recognizer is used until the next start of the app. */
@@ -1180,7 +1181,14 @@ object JarvisController {
         return when (chosen) {
             "claude" -> vm.claudeVoice
             "agy" -> vm.speechManager
-            else -> androidStt
+            else -> {
+                val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(app)
+                val st = ai.antigem.data.pro.TinyAsrEngine.status(home)
+                val resolved = ai.antigem.data.pro.TinyAsrEngine.resolveBackend(st, JarvisPreferences.sttLanguage.value)
+                if (resolved == ai.antigem.data.pro.TinyAsrEngine.Mode.TINY_EN ||
+                    resolved == ai.antigem.data.pro.TinyAsrEngine.Mode.TINY_HI
+                ) tinyAsrStt else androidStt
+            }
         }
     }
 
