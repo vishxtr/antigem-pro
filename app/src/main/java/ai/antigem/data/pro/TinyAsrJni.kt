@@ -54,7 +54,15 @@ object TinyAsrJni {
      */
     fun transcribePcm(modelFile: File, pcm16k: FloatArray, nThreads: Int): String? {
         if (!available || !modelFile.isFile || pcm16k.isEmpty()) return null
-        val safePcm = TinyAsrEngine.sanitizePcm(pcm16k)
+        var needsSanitize = false
+        for (i in pcm16k.indices) {
+            val v = pcm16k[i]
+            if (!v.isFinite() || v < -1f || v > 1f) {
+                needsSanitize = true
+                break
+            }
+        }
+        val safePcm = if (needsSanitize) TinyAsrEngine.sanitizePcm(pcm16k) else pcm16k
         val safeThreads = nThreads.coerceIn(1, 4)
         val startNs = System.nanoTime()
         val result = runCatching {

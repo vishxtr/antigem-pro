@@ -1364,7 +1364,12 @@ fun ControlHubSheet(
                         }
                     }
 
-                    items(auditEntries) { e ->
+                    items(
+                        count = auditEntries.size,
+                        key = { idx -> "${idx}:${auditEntries[idx].ts}:${auditEntries[idx].key}" },
+                        contentType = { "audit_entry" }
+                    ) { idx ->
+                        val e = auditEntries[idx]
                         Text(
                             "• ${e.key}: ${e.oldValue ?: "null"} → ${e.newValue ?: "null"} (${e.source})",
                             fontSize = 11.sp,

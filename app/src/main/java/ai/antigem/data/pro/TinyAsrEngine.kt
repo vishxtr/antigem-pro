@@ -105,6 +105,21 @@ object TinyAsrEngine {
         return out
     }
 
+    /** Zero-allocation in-place PCM sanitization for already-owned buffers. */
+    fun sanitizePcmInPlace(samples: FloatArray): FloatArray {
+        for (i in samples.indices) {
+            val v = samples[i]
+            if (!v.isFinite()) {
+                samples[i] = 0f
+            } else if (v < -1f) {
+                samples[i] = -1f
+            } else if (v > 1f) {
+                samples[i] = 1f
+            }
+        }
+        return samples
+    }
+
     /** Computes which engine should handle STT given user mode, pack availability, and language hint. */
     fun resolveBackend(status: Status, languageHint: String = ""): Mode = when (status.mode) {
         Mode.ANDROID -> Mode.ANDROID
