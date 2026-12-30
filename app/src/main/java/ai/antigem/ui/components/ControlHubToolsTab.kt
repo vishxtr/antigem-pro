@@ -64,6 +64,14 @@ import kotlinx.coroutines.withContext
  * - Blood Browser MCP & Bloodshot Studio cards
  * - Quick Provider Presets
  */
+private data class TinyToolsScan(
+    val models: List<LocalModelRegistry.ModelState>,
+    val blood: Boolean,
+    val neu: NeuTtsEngine.Status,
+    val tiny: ai.antigem.data.pro.TinyAsrEngine.Status,
+    val thermal: Int
+)
+
 @Composable
 internal fun ColumnScope.ControlHubToolsTab(
     hindiOn: Boolean,
@@ -97,17 +105,36 @@ internal fun ColumnScope.ControlHubToolsTab(
             )
         )
     }
-    androidx.compose.runtime.LaunchedEffect(modelRefresh, phaseKey) {
-        val (models, blood, neu) = withContext(Dispatchers.IO) {
-            Triple(
-                LocalModelRegistry.inspectAll(toolsHome),
-                BloodBrowserMcpHelper.isBinaryInstalled(toolsHome),
-                NeuTtsEngine.status(toolsHome)
+    var tinyStatus by remember {
+        mutableStateOf(
+            ai.antigem.data.pro.TinyAsrEngine.Status(
+                enReady = false,
+                hiReady = false,
+                lidReady = false,
+                jniReady = false,
+                mode = ai.antigem.data.pro.TinyAsrEngine.Mode.AUTO_FALLBACK,
+                recommendedThreads = 2
+            )
+        )
+    }
+    var thermalStatus by remember { mutableIntStateOf(0) }
+    val tinyMode by ai.antigem.data.pro.TinyAsrEngine.mode.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(modelRefresh, phaseKey, tinyMode) {
+        val (models, blood, neu, tiny, therm) = withContext(Dispatchers.IO) {
+            val t = ai.antigem.data.pro.ThermalGovernor.refresh(context)
+            TinyToolsScan(
+                models = LocalModelRegistry.inspectAll(toolsHome),
+                blood = BloodBrowserMcpHelper.isBinaryInstalled(toolsHome),
+                neu = NeuTtsEngine.status(toolsHome),
+                tiny = ai.antigem.data.pro.TinyAsrEngine.status(toolsHome, thermalStatus = t),
+                thermal = t
             )
         }
         modelStates = models
         bloodInstalled = blood
         neuStatus = neu
+        tinyStatus = tiny
+        thermalStatus = therm
     }
     val toolsClip = LocalClipboardManager.current
     val anyDownloading = dlStates.values.any { it.phase == OptionalAssetDownloader.Phase.DOWNLOADING }
@@ -235,6 +262,153 @@ internal fun ColumnScope.ControlHubToolsTab(
                             },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                         ) { Text("Test Voice", fontSize = 11.sp) }
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            if (hindiOn) "ऑफ़लाइन STT (TinyASR)" else "Offline STT (TinyASR)",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            when {
+                                tinyStatus.isEngineUsable -> "Ready (Zero-Beep)"
+                                tinyStatus.anyPackReady -> "Packs Ready"
+                                else -> "Optional (30 MB)"
+                            },
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (tinyStatus.isEngineUsable) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        "${tinyStatus.summary} · Apache-2.0 · Use Android mode for Hinglish",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ai.antigem.data.pro.TinyAsrEngine.Mode.entries.forEach { m ->
+                            val shortLabel = when (m) {
+                                ai.antigem.data.pro.TinyAsrEngine.Mode.AUTO_FALLBACK -> "Auto"
+                                ai.antigem.data.pro.TinyAsrEngine.Mode.TINY_EN -> "EN"
+                                ai.antigem.data.pro.TinyAsrEngine.Mode.TINY_HI -> "HI"
+                                ai.antigem.data.pro.TinyAsrEngine.Mode.ANDROID -> "Android"
+                            }
+                            FilterChip(
+                                selected = tinyMode == m,
+                                onClick = {
+                                    ai.antigem.data.pro.TinyAsrEngine.setMode(context, m)
+                                    modelRefresh++
+                                },
+                                label = { Text(shortLabel, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    Text(
+                        "Thermal: ${ai.antigem.data.pro.ThermalGovernor.compactLabel(thermalStatus)} · " +
+                            "MCP save: ~${ai.antigem.data.pro.DeferredMcpCatalog.estimatedTokensSavedPerTurn()} tok/turn · " +
+                            ai.antigem.data.pro.ResultTtlCache.shared.statsLine(),
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        item {
+            val rulesNow by ai.antigem.data.pro.SharedMemoryStore.rules.collectAsState()
+            val memNow by ai.antigem.data.pro.SharedMemoryStore.items.collectAsState()
+            val bloat = remember(rulesNow, memNow) {
+                ai.antigem.data.pro.MemoryBloatMonitor.inspect(rulesNow, memNow)
+            }
+            var graphStatus by remember(modelRefresh) { mutableStateOf(ai.antigem.data.pro.CodeGraphIndex.statusLine()) }
+            var uvStatus by remember { mutableStateOf("uv: …") }
+            androidx.compose.runtime.LaunchedEffect(modelRefresh) {
+                uvStatus = withContext(Dispatchers.IO) { ai.antigem.data.pro.UvEnvHelper.statusLine(toolsHome) }
+            }
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            if (hindiOn) "डेव स्पीड और कॉन्टेक्स्ट" else "Dev Speed & Context",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            bloat.level.name,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = when (bloat.level) {
+                                ai.antigem.data.pro.MemoryBloatMonitor.Level.BLOATED -> MaterialTheme.colorScheme.error
+                                ai.antigem.data.pro.MemoryBloatMonitor.Level.GROWING -> MaterialTheme.colorScheme.tertiary
+                                else -> MaterialTheme.colorScheme.primary
+                            }
+                        )
+                    }
+                    Text(
+                        "$graphStatus · $uvStatus",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        bloat.compactSummary,
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(
+                            onClick = {
+                                scope.launch {
+                                    val status = withContext(Dispatchers.IO) {
+                                        ai.antigem.data.pro.CodeGraphIndex.indexDir(toolsHome)
+                                        ai.antigem.data.pro.CodeGraphIndex.statusLine()
+                                    }
+                                    graphStatus = status
+                                    Toast.makeText(context, status, Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                        ) { Text("Index Code", fontSize = 11.sp) }
+                        TextButton(
+                            onClick = {
+                                toolsClip.setText(AnnotatedString(ai.antigem.data.pro.UvEnvHelper.INSTALL_CMD))
+                                Toast.makeText(context, "Copied uv install command", Toast.LENGTH_SHORT).show()
+                            },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                        ) { Text("Copy uv", fontSize = 11.sp) }
+                        TextButton(
+                            onClick = {
+                                val pkt = ai.antigem.data.pro.MemoryBloatMonitor.buildRecoveryPacket(rulesNow, memNow)
+                                toolsClip.setText(AnnotatedString(pkt))
+                                Toast.makeText(context, "Copied compaction recovery", Toast.LENGTH_SHORT).show()
+                            },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                        ) { Text("Recovery", fontSize = 11.sp) }
                     }
                 }
             }

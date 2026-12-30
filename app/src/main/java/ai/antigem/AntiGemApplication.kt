@@ -184,6 +184,8 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
             runCatching { ai.antigem.data.pro.PropertyCrmStore.init(proHome) }
             runCatching { ai.antigem.data.pro.SelfImproveQueue.init(proHome) }
             runCatching { ai.antigem.data.pro.LocalModelRegistry.ensureDirectories(proHome) }
+            runCatching { ai.antigem.data.pro.TinyAsrEngine.init(this) }
+            runCatching { ai.antigem.data.pro.ThermalGovernor.refresh(this) }
             runCatching { ai.antigem.data.audio.speech.NeuTtsEngine.ensureBuiltinVoices(this, proHome) }
             runCatching { ai.antigem.data.audio.speech.NeuTtsEngine.ensureDataAssets(this, proHome) }
             runCatching { ai.antigem.data.pro.BloodBrowserMcpHelper.ensureDefaultMcpConfig(proHome) }

@@ -98,6 +98,39 @@ object LocalModelRegistry {
             executable = true
         ),
         ModelSpec(
+            id = "tinyasr_en",
+            label = "TinyASR English Pack",
+            relativePath = "tinyasr/en-es-it-pt.tzf",
+            approxSizeMb = 31,
+            minBytes = 20_000_000L,
+            recommendedThreads = 2,
+            note = "Offline zero-beep CPU STT (EN/ES/IT/PT, Apache-2.0, INT4 Zipformer2; no HF token)",
+            downloadUrl = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/en-es-it-pt.tzf.gz",
+            isGzip = true
+        ),
+        ModelSpec(
+            id = "tinyasr_hi",
+            label = "TinyASR Hindi Pack",
+            relativePath = "tinyasr/hi-mr-ur.tzf",
+            approxSizeMb = 30,
+            minBytes = 20_000_000L,
+            recommendedThreads = 2,
+            note = "Offline zero-beep CPU STT (HI/MR/UR, 10.4% WER, Apache-2.0; no HF token)",
+            downloadUrl = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/hi-mr-ur.tzf.gz",
+            isGzip = true
+        ),
+        ModelSpec(
+            id = "tinylid",
+            label = "TinyLID (78-Lang ID)",
+            relativePath = "tinyasr/tinylid.bin",
+            approxSizeMb = 4,
+            minBytes = 2_000_000L,
+            recommendedThreads = 1,
+            note = "Optional 4 MB spoken language detector for TinyASR (Apache-2.0; no HF token)",
+            downloadUrl = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/tinylid.bin.gz",
+            isGzip = true
+        ),
+        ModelSpec(
             id = "bloodshot",
             label = "Bloodshot Studio (v0.1.1)",
             relativePath = "bin/bloodshot",
@@ -108,12 +141,13 @@ object LocalModelRegistry {
         )
     )
 
-    /** Ensures `~/.agents/models/{bin,neutts,ocria}` and `~/.agents/mcp` exist on first launch. */
+    /** Ensures `~/.agents/models/{bin,neutts,ocria,tinyasr}` and `~/.agents/mcp` exist on first launch. */
     fun ensureDirectories(homeDir: File) {
         runCatching {
             File(homeDir, ".agents/models/bin").mkdirs()
             File(homeDir, ".agents/models/neutts").mkdirs()
             File(homeDir, ".agents/models/ocria").mkdirs()
+            File(homeDir, ".agents/models/tinyasr").mkdirs()
             File(homeDir, ".agents/mcp").mkdirs()
         }
     }

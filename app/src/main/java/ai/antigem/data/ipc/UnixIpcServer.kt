@@ -344,8 +344,98 @@ object UnixIpcServer {
                     val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(ctx)
                     val url = req.optString("url")
                     val maxChars = req.optInt("max_chars", 8_000)
-                    val (ok, result) = ai.antigem.data.pro.BloodBrowserMcpHelper.fetchPublicMarkdown(home, url, maxChars = maxChars)
-                    JSONObject().put("ok", ok).put("result", result).put("url", url)
+                    val cacheKey = "$url#$maxChars"
+                    val cached = ai.antigem.data.pro.ResultTtlCache.shared.get("blood_fetch", cacheKey)
+                    if (cached != null) {
+                        JSONObject().put("ok", true).put("result", cached).put("url", url).put("cached", true)
+                    } else {
+                        val (ok, result) = ai.antigem.data.pro.BloodBrowserMcpHelper.fetchPublicMarkdown(home, url, maxChars = maxChars)
+                        if (ok && result.isNotBlank()) {
+                            ai.antigem.data.pro.ResultTtlCache.shared.put("blood_fetch", cacheKey, result)
+                        }
+                        JSONObject().put("ok", ok).put("result", result).put("url", url).put("cached", false)
+                    }
+                }
+
+                "tinyasr_status" -> {
+                    val ctx = appContext ?: return JSONObject().put("ok", false).put("error", "IPC not initialized")
+                    val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(ctx)
+                    val thermal = ai.antigem.data.pro.ThermalGovernor.refresh(ctx)
+                    val st = ai.antigem.data.pro.TinyAsrEngine.status(home, thermalStatus = thermal)
+                    JSONObject()
+                        .put("ok", true)
+                        .put("en_ready", st.enReady)
+                        .put("hi_ready", st.hiReady)
+                        .put("lid_ready", st.lidReady)
+                        .put("jni_ready", st.jniReady)
+                        .put("mode", st.mode.id)
+                        .put("threads", st.recommendedThreads)
+                        .put("thermal", ai.antigem.data.pro.ThermalGovernor.compactLabel(thermal))
+                        .put("summary", st.summary)
+                }
+
+                "mcp_catalog" -> {
+                    JSONObject()
+                        .put("ok", true)
+                        .put("count", ai.antigem.data.pro.DeferredMcpCatalog.count())
+                        .put("tokens_saved_per_turn", ai.antigem.data.pro.DeferredMcpCatalog.estimatedTokensSavedPerTurn())
+                        .put("index", ai.antigem.data.pro.DeferredMcpCatalog.compactIndex())
+                }
+
+                "mcp_describe" -> {
+                    val name = req.optString("name").trim()
+                    val schema = ai.antigem.data.pro.DeferredMcpCatalog.describeTool(name)
+                    if (schema == null) JSONObject().put("ok", false).put("error", "Unknown tool: $name")
+                    else JSONObject().put("ok", true).put("name", name).put("schema", schema)
+                }
+
+                "code_graph_index" -> {
+                    val ctx = appContext ?: return JSONObject().put("ok", false).put("error", "IPC not initialized")
+                    val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(ctx)
+                    val dirPath = req.optString("path").trim()
+                    val target = if (dirPath.isEmpty()) home else java.io.File(dirPath)
+                    val snap = ai.antigem.data.pro.CodeGraphIndex.indexDir(target)
+                    JSONObject()
+                        .put("ok", true)
+                        .put("files_indexed", snap.filesIndexed)
+                        .put("symbols", snap.symbols.size)
+                        .put("status", ai.antigem.data.pro.CodeGraphIndex.statusLine())
+                }
+
+                "code_graph_query" -> {
+                    val symbol = req.optString("symbol").trim()
+                    val limit = req.optInt("limit", 12)
+                    val hits = ai.antigem.data.pro.CodeGraphIndex.query(symbol, limit)
+                    JSONObject()
+                        .put("ok", true)
+                        .put("count", hits.size)
+                        .put("result", ai.antigem.data.pro.CodeGraphIndex.formatCompact(hits))
+                }
+
+                "uv_status" -> {
+                    val ctx = appContext ?: return JSONObject().put("ok", false).put("error", "IPC not initialized")
+                    val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(ctx)
+                    val installed = ai.antigem.data.pro.UvEnvHelper.isInstalled(home)
+                    val cmd = req.optString("cmd")
+                    JSONObject()
+                        .put("ok", true)
+                        .put("installed", installed)
+                        .put("install_cmd", ai.antigem.data.pro.UvEnvHelper.INSTALL_CMD)
+                        .put("rewritten", if (cmd.isNotBlank()) ai.antigem.data.pro.UvEnvHelper.rewritePipCommand(cmd, installed) else "")
+                        .put("status", ai.antigem.data.pro.UvEnvHelper.statusLine(home))
+                }
+
+                "memory_recovery" -> {
+                    val maxChars = req.optInt("max_chars", 2_400)
+                    val rules = ai.antigem.data.pro.SharedMemoryStore.rules.value
+                    val items = ai.antigem.data.pro.SharedMemoryStore.items.value
+                    val report = ai.antigem.data.pro.MemoryBloatMonitor.inspect(rules, items)
+                    JSONObject()
+                        .put("ok", true)
+                        .put("level", report.level.name)
+                        .put("estimated_tokens", report.estimatedTokens)
+                        .put("summary", report.compactSummary)
+                        .put("packet", ai.antigem.data.pro.MemoryBloatMonitor.buildRecoveryPacket(rules, items, maxChars))
                 }
 
                 "blood_mcp_config" -> {

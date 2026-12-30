@@ -37,7 +37,7 @@ class V22EdgeCaseTest {
             val missingHome = File(parent, "does-not-exist-yet")
             // Parent exists and has space, so models should be MISSING, not falsely LOW_STORAGE
             val states = LocalModelRegistry.inspectAll(missingHome)
-            assertEquals(7, states.size)
+            assertEquals(10, states.size)
             assertTrue(states.all { it.status == LocalModelRegistry.Status.MISSING })
 
             // Explicit unknown/zero free space must return MISSING, not LOW_STORAGE
