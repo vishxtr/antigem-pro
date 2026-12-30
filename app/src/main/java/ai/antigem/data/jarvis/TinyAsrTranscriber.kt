@@ -14,6 +14,8 @@ import ai.antigem.data.pro.TinyAsrJni
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,12 +25,16 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.sqrt
 
 /**
- * Offline, zero-beep live microphone [SpeechTranscriber] powered by Telegram TinyASR
- * (`libtinyasr_jni.so`, Apache-2.0, ARM64 NEON/dotprod/i8mm).
+ * Low-latency, zero-allocation, zero-beep offline microphone [SpeechTranscriber]
+ * powered by Telegram TinyASR (`libtinyasr_jni.so`, Apache-2.0, ARM64 NEON).
  *
- * Captures 16 kHz mono PCM via [AudioRecord] with optional hardware [AcousticEchoCanceler]
- * and [NoiseSuppressor], detects end-of-utterance via lightweight RMS silence gating,
- * and decodes locally via [TinyAsrJni.transcribePcm] without network stalls or earcon chimes.
+ * v40 low-level optimizations:
+ * - 40 ms read chunks (`CHUNK_SAMPLES = 640`) for 2.5× faster onset/offset tracking.
+ * - 550 ms silence end-of-utterance gate (cuts ~400 ms dead wait per turn vs 950 ms).
+ * - Primitive `FloatArray` utterance buffer (eliminates 16,000 boxed `Float` allocations/sec).
+ * - 240 ms primitive pre-roll ring buffer so the first syllable of every sentence is preserved.
+ * - Adaptive EMA noise-floor VAD threshold for quiet bedrooms and noisy rooms alike.
+ * - Non-blocking decode worker channel so `AudioRecord.read()` never drops frames during decode.
  */
 class TinyAsrTranscriber(
     context: Context,
@@ -37,13 +43,18 @@ class TinyAsrTranscriber(
 
     companion object {
         const val SAMPLE_RATE_HZ = TinyAsrEngine.SAMPLE_RATE_HZ
-        private const val CHUNK_SAMPLES = 1_600 // 100 ms @ 16 kHz
-        private const val SPEECH_RMS_THRESHOLD = 0.018f
-        private const val END_SILENCE_MS = 950L
-        private const val MIN_UTTERANCE_SAMPLES = SAMPLE_RATE_HZ / 3 // ~333 ms
-        private const val MAX_UTTERANCE_SAMPLES = SAMPLE_RATE_HZ * 25 // 25 s bounded RAM
+        const val CHUNK_SAMPLES = 640 // 40 ms @ 16 kHz
+        const val PRE_ROLL_SAMPLES = 3_840 // 240 ms @ 16 kHz
+        const val MIN_SPEECH_RMS_THRESHOLD = 0.012f
+        const val MIN_NOISE_FLOOR = 0.004f
+        const val MAX_NOISE_FLOOR = 0.03f
+        const val INITIAL_NOISE_FLOOR = 0.006f
+        const val NOISE_MULTIPLIER = 2.8f
+        const val END_SILENCE_MS = 550L
+        const val MIN_UTTERANCE_SAMPLES = SAMPLE_RATE_HZ / 4 // 250 ms
+        const val MAX_UTTERANCE_SAMPLES = SAMPLE_RATE_HZ * 25 // 25 s bounded RAM
 
-        /** Pure-Kotlin RMS helper for unit testing and VAD gating. */
+        /** Pure-Kotlin RMS helper for unit testing and adaptive VAD gating. */
         fun computeRms(samples: FloatArray, count: Int = samples.size): Float {
             val n = count.coerceIn(0, samples.size)
             if (n == 0) return 0f
@@ -55,12 +66,69 @@ class TinyAsrTranscriber(
             return sqrt(sumSq / n).toFloat()
         }
 
+        /** Updates EMA noise floor during non-speech frames. */
+        fun updateNoiseFloor(current: Float, frameRms: Float): Float {
+            val safeFloor = if (current.isFinite()) current.coerceIn(MIN_NOISE_FLOOR, MAX_NOISE_FLOOR) else INITIAL_NOISE_FLOOR
+            if (!frameRms.isFinite() || frameRms < 0f) return safeFloor
+            val alpha = if (frameRms < safeFloor) 0.12f else 0.04f
+            return (safeFloor * (1f - alpha) + frameRms * alpha).coerceIn(MIN_NOISE_FLOOR, MAX_NOISE_FLOOR)
+        }
+
+        /** Computes adaptive speech RMS threshold from the current noise floor. */
+        fun adaptiveThreshold(noiseFloor: Float): Float {
+            val safe = if (noiseFloor.isFinite()) noiseFloor.coerceIn(MIN_NOISE_FLOOR, MAX_NOISE_FLOOR) else INITIAL_NOISE_FLOOR
+            return maxOf(MIN_SPEECH_RMS_THRESHOLD, safe * NOISE_MULTIPLIER)
+        }
+
         /** Converts signed 16-bit PCM shorts into normalized floats in [-1, 1]. */
         fun pcm16ToFloat(src: ShortArray, count: Int, dst: FloatArray) {
             val n = minOf(count.coerceAtLeast(0), src.size, dst.size)
             for (i in 0 until n) {
                 dst[i] = (src[i] / 32768.0f).coerceIn(-1f, 1f)
             }
+        }
+    }
+
+    /** Zero-allocation primitive ring buffer preserving pre-speech audio. */
+    class PcmPreRollBuffer(val capacity: Int) {
+        private val ring = FloatArray(capacity.coerceAtLeast(1))
+        private var writePos = 0
+        var size: Int = 0
+            private set
+
+        fun push(src: FloatArray, count: Int) {
+            val n = count.coerceIn(0, src.size)
+            if (n == 0) return
+            val cap = ring.size
+            val startIdx = if (n > cap) n - cap else 0
+            for (i in startIdx until n) {
+                ring[writePos] = src[i]
+                writePos = (writePos + 1) % cap
+            }
+            size = minOf(cap, size + (n - startIdx))
+        }
+
+        /** Copies buffered samples in chronological order into [dst] starting at [dstOffset]. */
+        fun drainInto(dst: FloatArray, dstOffset: Int): Int {
+            val count = minOf(size, (dst.size - dstOffset).coerceAtLeast(0))
+            if (count <= 0) {
+                clear()
+                return 0
+            }
+            val cap = ring.size
+            val readStart = (writePos - count + cap) % cap
+            val firstPart = minOf(count, cap - readStart)
+            System.arraycopy(ring, readStart, dst, dstOffset, firstPart)
+            if (firstPart < count) {
+                System.arraycopy(ring, 0, dst, dstOffset + firstPart, count - firstPart)
+            }
+            clear()
+            return count
+        }
+
+        fun clear() {
+            writePos = 0
+            size = 0
         }
     }
 
@@ -72,6 +140,8 @@ class TinyAsrTranscriber(
     private val running = AtomicBoolean(false)
     @Volatile private var paused = false
     private var captureJob: Job? = null
+    private var decodeJob: Job? = null
+    private var decodeChannel: Channel<FloatArray>? = null
     @Volatile private var audioRecord: AudioRecord? = null
     @Volatile private var aec: AcousticEchoCanceler? = null
     @Volatile private var ns: NoiseSuppressor? = null
@@ -120,7 +190,7 @@ class TinyAsrTranscriber(
                 SAMPLE_RATE_HZ,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT,
-                maxOf(minBuf, CHUNK_SAMPLES * 4)
+                maxOf(minBuf, CHUNK_SAMPLES * 6)
             )
         }.getOrNull()
 
@@ -139,19 +209,41 @@ class TinyAsrTranscriber(
             if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(sid)?.apply { enabled = true } else null
         }.getOrNull()
 
+        val channel = Channel<FloatArray>(capacity = 2, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+        decodeChannel = channel
         running.set(true)
+
+        // Dedicated decode worker so AudioRecord.read() never stalls or drops follow-up syllables.
+        decodeJob = scope.launch(Dispatchers.Default) {
+            for (pcm in channel) {
+                if (!running.get()) break
+                val text = TinyAsrJni.transcribePcm(
+                    modelFile = modelFile,
+                    pcm16k = pcm,
+                    nThreads = status.recommendedThreads
+                )
+                if (!text.isNullOrBlank()) {
+                    this@TinyAsrTranscriber.onPartial(text)
+                    this@TinyAsrTranscriber.onFinal(text)
+                }
+            }
+        }
+
         captureJob = scope.launch(Dispatchers.IO) {
             val shortBuf = ShortArray(CHUNK_SAMPLES)
             val floatBuf = FloatArray(CHUNK_SAMPLES)
-            val utterance = ArrayList<Float>(SAMPLE_RATE_HZ * 4)
+            val utterance = FloatArray(MAX_UTTERANCE_SAMPLES)
+            var utteranceLen = 0
+            val preRoll = PcmPreRollBuffer(PRE_ROLL_SAMPLES)
             var heardSpeech = false
             var silenceMs = 0L
+            var noiseFloor = INITIAL_NOISE_FLOOR
 
             try {
                 rec.startRecording()
                 while (isActive && running.get()) {
                     if (paused) {
-                        kotlinx.coroutines.delay(80)
+                        kotlinx.coroutines.delay(50)
                         continue
                     }
                     val n = rec.read(shortBuf, 0, CHUNK_SAMPLES)
@@ -160,39 +252,46 @@ class TinyAsrTranscriber(
                     val rms = computeRms(floatBuf, n)
                     _amp.value = (rms * 4.5f).coerceIn(0.05f, 1.0f)
 
-                    if (rms >= SPEECH_RMS_THRESHOLD) {
-                        heardSpeech = true
+                    val threshold = adaptiveThreshold(noiseFloor)
+                    if (rms >= threshold) {
+                        if (!heardSpeech) {
+                            utteranceLen = preRoll.drainInto(utterance, 0)
+                            heardSpeech = true
+                        }
                         silenceMs = 0L
-                        val room = MAX_UTTERANCE_SAMPLES - utterance.size
+                        val room = MAX_UTTERANCE_SAMPLES - utteranceLen
                         val take = minOf(n, room)
-                        for (i in 0 until take) utterance.add(floatBuf[i])
+                        if (take > 0) {
+                            System.arraycopy(floatBuf, 0, utterance, utteranceLen, take)
+                            utteranceLen += take
+                        }
                     } else if (heardSpeech) {
-                        val room = MAX_UTTERANCE_SAMPLES - utterance.size
+                        val room = MAX_UTTERANCE_SAMPLES - utteranceLen
                         val take = minOf(n, room)
-                        for (i in 0 until take) utterance.add(floatBuf[i])
+                        if (take > 0) {
+                            System.arraycopy(floatBuf, 0, utterance, utteranceLen, take)
+                            utteranceLen += take
+                        }
                         silenceMs += (n * 1000L) / SAMPLE_RATE_HZ
+                    } else {
+                        noiseFloor = updateNoiseFloor(noiseFloor, rms)
+                        preRoll.push(floatBuf, n)
                     }
 
-                    val reachedMax = utterance.size >= MAX_UTTERANCE_SAMPLES
+                    val reachedMax = utteranceLen >= MAX_UTTERANCE_SAMPLES
                     val reachedEnd = heardSpeech && silenceMs >= END_SILENCE_MS
-                    if ((reachedEnd || reachedMax) && utterance.size >= MIN_UTTERANCE_SAMPLES) {
-                        val pcm = utterance.toFloatArray()
-                        utterance.clear()
+                    if ((reachedEnd || reachedMax) && utteranceLen >= MIN_UTTERANCE_SAMPLES) {
+                        val pcm = utterance.copyOf(utteranceLen)
+                        utteranceLen = 0
                         heardSpeech = false
                         silenceMs = 0L
-                        val text = TinyAsrJni.transcribePcm(
-                            modelFile = modelFile,
-                            pcm16k = pcm,
-                            nThreads = status.recommendedThreads
-                        )
-                        if (!text.isNullOrBlank()) {
-                            this@TinyAsrTranscriber.onPartial(text)
-                            this@TinyAsrTranscriber.onFinal(text)
-                        }
+                        preRoll.clear()
+                        channel.trySend(pcm)
                     } else if (reachedEnd) {
-                        utterance.clear()
+                        utteranceLen = 0
                         heardSpeech = false
                         silenceMs = 0L
+                        preRoll.clear()
                     }
                 }
             } catch (t: Throwable) {
@@ -200,18 +299,9 @@ class TinyAsrTranscriber(
                     this@TinyAsrTranscriber.onError(t.message ?: "TinyASR capture error")
                 }
             } finally {
-                releaseAudio()
+                releaseHardware()
             }
         }
-    }
-
-    override fun pauseTranscriptionSession() {
-        paused = true
-        _amp.value = 0.05f
-    }
-
-    override fun resumeTranscriptionSession() {
-        paused = false
     }
 
     override fun stopTranscriptionSession(onDone: ((String) -> Unit)?) {
@@ -223,25 +313,34 @@ class TinyAsrTranscriber(
         stopInternal()
     }
 
+    override fun pauseTranscriptionSession() {
+        paused = true
+    }
+
+    override fun resumeTranscriptionSession() {
+        paused = false
+    }
+
     private fun stopInternal() {
         running.set(false)
         paused = false
         captureJob?.cancel()
         captureJob = null
-        releaseAudio()
+        decodeChannel?.close()
+        decodeChannel = null
+        decodeJob?.cancel()
+        decodeJob = null
+        releaseHardware()
         _amp.value = 0.05f
     }
 
-    private fun releaseAudio() {
+    private fun releaseHardware() {
+        runCatching { audioRecord?.stop() }
+        runCatching { audioRecord?.release() }
+        audioRecord = null
         runCatching { aec?.release() }
         aec = null
         runCatching { ns?.release() }
         ns = null
-        val rec = audioRecord
-        audioRecord = null
-        if (rec != null) {
-            runCatching { rec.stop() }
-            runCatching { rec.release() }
-        }
     }
 }
