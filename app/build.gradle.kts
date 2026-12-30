@@ -163,6 +163,11 @@ android {
         }
     }
 
+    if (isProRelease) {
+        // Keep sharedUserId removed on ai.antipro release APKs so upgrades from prior debug builds install cleanly.
+        sourceSets.getByName("release").manifest.srcFile("src/proRelease/AndroidManifest.xml")
+    }
+
     base {
         // antiGem, antiGem-chroot or antiGem-x86_64
         archivesName.set("antiGem$apkSuffix")

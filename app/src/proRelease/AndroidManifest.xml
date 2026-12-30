@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AntiGem Pro (ai.antipro) release builds are signed with the same debug.keystore as prior
+     AntiGem Pro debug builds (v22–v29), which had no sharedUserId. Removing sharedUserId here
+     prevents INSTALL_FAILED_SHARED_USER_INCOMPATIBLE ("package may be invalid") when upgrading
+     in-place on Android 15 with zero data loss. Upstream ai.antigem releases are unaffected. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:remove="android:sharedUserId" />
