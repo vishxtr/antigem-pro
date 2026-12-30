@@ -53,6 +53,7 @@ internal fun VoiceSelection(store: VoiceProfiles, p: VoiceProfile, chat: Boolean
     } else {
         VoiceInset {
             val example = p.voiceLabel.takeIf { it.isNotBlank() && it != p.voice } ?: when (provider) {
+                VoiceProvider.NEUTTS -> L.speech.neuttsVoiceHint
                 VoiceProvider.GOOGLE -> L.speech.googleHint
                 VoiceProvider.FISH -> L.speech.fishHint
                 VoiceProvider.ELEVEN -> L.speech.elevenHint
@@ -76,14 +77,17 @@ internal fun VoiceSelection(store: VoiceProfiles, p: VoiceProfile, chat: Boolean
 internal fun LanguageSelection(store: VoiceProfiles, p: VoiceProfile, chat: Boolean) {
     var manual by remember { mutableStateOf(false) }
     val short = p.provider == VoiceProvider.ELEVEN
-    val codes = listOf("en-US", "en-GB", "es-ES", "es-MX", "fr-FR", "de-DE", "hi-IN", "ne-NP", "bn-IN", "ur-PK",
-        "pt-BR", "it-IT", "zh-CN", "zh-TW", "ja-JP", "ko-KR", "ar-SA", "ru-RU", "nl-NL", "tr-TR", "id-ID", "vi-VN")
-    val locales = (listOf(Locale.getDefault().toLanguageTag()) + codes).map { if (short) it.substringBefore('-') else it }
+    val codes = if (p.provider == VoiceProvider.NEUTTS) NeuTtsEngine.SUPPORTED_LANGUAGES else listOf(
+        "en-US", "en-GB", "es-ES", "es-MX", "fr-FR", "de-DE", "hi-IN", "ne-NP", "bn-IN", "ur-PK",
+        "pt-BR", "it-IT", "zh-CN", "zh-TW", "ja-JP", "ko-KR", "ar-SA", "ru-RU", "nl-NL", "tr-TR", "id-ID", "vi-VN"
+    )
+    val locales = if (p.provider == VoiceProvider.NEUTTS) codes else (listOf(Locale.getDefault().toLanguageTag()) + codes).map { if (short) it.substringBefore('-') else it }
     val options = (locales + p.language).filter { it.isNotBlank() }.distinct().map {
         it to Locale.forLanguageTag(it).displayName.ifBlank { it }
     }
     val default = when (p.provider) {
         VoiceProvider.DEVICE -> L.jarvis.settings.systemDefault
+        VoiceProvider.NEUTTS -> Locale.forLanguageTag(NeuTtsEngine.DEFAULT_LANGUAGE).displayName
         VoiceProvider.GOOGLE -> Locale.US.displayName
         else -> L.speech.automatic
     }
@@ -120,6 +124,14 @@ private fun openAiVoices(model: String): List<SpeechVoice> {
     return (standard + extra).map { SpeechVoice(it, it) }
 }
 
+private fun neuTtsVoices(): List<SpeechVoice> = NeuTtsEngine.BUILTIN_VOICES.map {
+    SpeechVoice(
+        id = it.id,
+        name = "${it.displayName} (${it.language})",
+        language = it.language
+    )
+}
+
 @Composable
 private fun VoiceBrowser(
     store: VoiceProfiles, p: VoiceProfile, dismiss: () -> Unit, select: (SpeechVoice) -> Unit
@@ -147,6 +159,7 @@ private fun VoiceBrowser(
         try {
             val data = when (p.provider) {
                 VoiceProvider.DEVICE -> VoicePage(deviceVoices(context))
+                VoiceProvider.NEUTTS -> VoicePage(neuTtsVoices())
                 VoiceProvider.OPENAI -> VoicePage(openAiVoices(p.modelId))
                 else -> SpeechApi.voices(store, p, submitted, mine, page)
             }

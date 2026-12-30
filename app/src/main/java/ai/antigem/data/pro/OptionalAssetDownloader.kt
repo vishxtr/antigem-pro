@@ -28,11 +28,61 @@ object OptionalAssetDownloader {
     data class ItemState(
         val phase: Phase = Phase.IDLE,
         val percent: Int = 0,
-        val message: String = ""
+        val message: String = "",
+        val downloadedBytes: Long = 0L,
+        val totalBytes: Long = 0L
     )
 
     private val _states = MutableStateFlow<Map<String, ItemState>>(emptyMap())
     val states: StateFlow<Map<String, ItemState>> = _states.asStateFlow()
+
+    private val cancelledIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    fun cancel(id: String) {
+        cancelledIds.add(id)
+    }
+
+    fun formatBytesMb(bytes: Long): String =
+        String.format(java.util.Locale.US, "%.1f MB", bytes.coerceAtLeast(0L) / (1024.0 * 1024.0))
+
+    fun deleteAsset(homeDir: File, spec: LocalModelRegistry.ModelSpec): Boolean {
+        val dest = File(homeDir, ".agents/models/${spec.relativePath}")
+        val tmp = File(dest.parentFile, "${dest.name}.download.tmp")
+        tmp.delete()
+        val deleted = !dest.exists() || dest.delete()
+        if (deleted) {
+            update(spec.id, ItemState(Phase.IDLE, 0, "Removed"))
+        }
+        return deleted
+    }
+
+    /** Lightweight HEAD check against Hugging Face to verify token + gated license access. */
+    fun testHfToken(token: String?): Pair<Boolean, String> {
+        val clean = token?.trim().orEmpty()
+        if (clean.isEmpty()) return false to "Enter a read-only HF token first"
+        val testUrl = "https://huggingface.co/neuphonic/neutts-mini-1/resolve/main/neutts-backbone-q8_0.gguf"
+        if (!isHuggingFaceHost(testUrl)) return false to "Invalid HF endpoint"
+        return runCatching {
+            val conn = (URL(testUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "HEAD"
+                instanceFollowRedirects = true
+                connectTimeout = 15_000
+                readTimeout = 15_000
+                setRequestProperty("User-Agent", "AntiGemPro/3.0")
+                setRequestProperty("Authorization", "Bearer $clean")
+            }
+            val code = conn.responseCode
+            conn.disconnect()
+            when (code) {
+                in 200..299 -> true to "HF token valid (NeuTTS Mini 1 accessible)"
+                401 -> false to "Invalid HF token (HTTP 401)"
+                403 -> false to "Access denied (HTTP 403) — accept repo terms on Hugging Face"
+                else -> false to "HF returned HTTP $code"
+            }
+        }.getOrElse { e ->
+            false to "Check failed: ${e.message ?: "network error"}"
+        }
+    }
 
     fun isSafeDownloadUrl(rawUrl: String?): Boolean {
         val trimmed = rawUrl?.trim().orEmpty()
@@ -142,8 +192,12 @@ object OptionalAssetDownloader {
         }
 
         val dlTmp = File(dest.parentFile, "${dest.name}.download.tmp")
+        cancelledIds.remove(spec.id)
+        var resumed = false
+        var wasCancelled = false
         return runCatching {
-            update(spec.id, ItemState(Phase.DOWNLOADING, 0, "Connecting…"))
+            val existingBytes = if (dlTmp.isFile) dlTmp.length().coerceAtLeast(0L) else 0L
+            update(spec.id, ItemState(Phase.DOWNLOADING, 0, if (existingBytes > 0L) "Resuming…" else "Connecting…", existingBytes, 0L))
             val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = true
                 connectTimeout = 20_000
@@ -152,30 +206,46 @@ object OptionalAssetDownloader {
                 if (cleanToken != null && isHuggingFaceHost(urlStr)) {
                     setRequestProperty("Authorization", "Bearer $cleanToken")
                 }
+                if (existingBytes > 0L) {
+                    setRequestProperty("Range", "bytes=$existingBytes-")
+                }
             }
             val code = conn.responseCode
+            // Server already has full file or range unsatisfied -> start fresh.
+            if (code == 416 && existingBytes > 0L) {
+                conn.disconnect()
+                dlTmp.delete()
+                return@runCatching downloadOne(homeDir, spec, bearerToken)
+            }
             if (code !in 200..299) {
                 conn.disconnect()
                 val hint = if (code == 401 || code == 403) " (check HF token & accept repo license)" else ""
                 error("HTTP $code$hint")
             }
-            val totalLen = conn.contentLengthLong.coerceAtLeast(0L)
-            var readTotal = 0L
+            resumed = (code == 206 && existingBytes > 0L)
+            val contentLen = conn.contentLengthLong.coerceAtLeast(0L)
+            val totalLen = if (resumed && contentLen > 0L) existingBytes + contentLen else contentLen
+            var readTotal = if (resumed) existingBytes else 0L
             var lastPct = -1
             dest.parentFile?.mkdirs()
             conn.inputStream.use { input ->
-                FileOutputStream(dlTmp).use { output ->
+                FileOutputStream(dlTmp, resumed).use { output ->
                     val buf = ByteArray(16 * 1024)
                     while (true) {
+                        if (cancelledIds.remove(spec.id) || Thread.currentThread().isInterrupted) {
+                            wasCancelled = true
+                            error("Cancelled")
+                        }
                         val n = input.read(buf)
                         if (n <= 0) break
                         output.write(buf, 0, n)
                         readTotal += n
                         if (totalLen > 0L) {
                             val pct = ((readTotal * 100L) / totalLen).toInt().coerceIn(0, 99)
-                            if (pct >= lastPct + 5) {
+                            if (pct >= lastPct + 4) {
                                 lastPct = pct
-                                update(spec.id, ItemState(Phase.DOWNLOADING, pct, "${pct}%"))
+                                val msg = "${formatBytesMb(readTotal)} / ${formatBytesMb(totalLen)} ($pct%)"
+                                update(spec.id, ItemState(Phase.DOWNLOADING, pct, msg, readTotal, totalLen))
                             }
                         }
                     }
@@ -206,13 +276,22 @@ object OptionalAssetDownloader {
             if (spec.id == "blood_browser") {
                 BloodBrowserMcpHelper.ensureDefaultMcpConfig(homeDir)
             }
-            val mb = String.format("%.1f MB", finalBytes / (1024.0 * 1024.0))
-            update(spec.id, ItemState(Phase.READY, 100, "Installed ($mb)"))
+            val mb = formatBytesMb(finalBytes)
+            update(spec.id, ItemState(Phase.READY, 100, "Installed ($mb)", finalBytes, finalBytes))
             true to "Installed ${spec.label} ($mb)"
         }.getOrElse { e ->
-            dlTmp.delete()
+            // Keep partial .download.tmp on cancel or transient IO errors so next tap resumes.
             val msg = e.message ?: "Download failed"
-            update(spec.id, ItemState(Phase.FAILED, 0, msg))
+            val keepPartial = wasCancelled || (e is java.io.IOException && dlTmp.length() > 0L)
+            if (!keepPartial) dlTmp.delete()
+            update(
+                spec.id,
+                ItemState(
+                    phase = if (wasCancelled) Phase.IDLE else Phase.FAILED,
+                    percent = 0,
+                    message = if (wasCancelled) "Cancelled (resumable)" else msg
+                )
+            )
             false to "${spec.label}: $msg"
         }
     }

@@ -23,6 +23,9 @@ object AntiproRustCore {
     @JvmStatic private external fun nativeCompressCommandOutput(command: String, raw: String, maxChars: Int): String
     @JvmStatic private external fun nativeScanAndRedactOutbound(input: String): String
     @JvmStatic private external fun nativeBatchScoreMemory(query: String, linesTsv: String, maxResults: Int): String
+    @JvmStatic private external fun nativeHasDevanagari(text: String): Boolean
+    @JvmStatic private external fun nativeCleanSpeechText(raw: String): String
+    @JvmStatic private external fun nativeComputePcmRmsZcr(samples: ShortArray, count: Int): Long
 
     fun version(): String =
         if (!loaded) "kotlin-fallback" else runCatching { nativeVersion() }.getOrDefault("kotlin-fallback")
@@ -56,5 +59,21 @@ object AntiproRustCore {
 
     fun batchScoreMemoryOrNull(query: String, linesTsv: String, maxResults: Int = 12): String? =
         if (!loaded) null else runCatching { nativeBatchScoreMemory(query, linesTsv, maxResults) }.getOrNull()
+
+    fun hasDevanagariOrNull(text: String): Boolean? =
+        if (!loaded) null else runCatching { nativeHasDevanagari(text) }.getOrNull()
+
+    fun cleanSpeechTextOrNull(raw: String): String? =
+        if (!loaded) null else runCatching { nativeCleanSpeechText(raw) }.getOrNull()
+
+    /**
+     * Zero-allocation single-pass PCM16 RMS + ZCR via Rust.
+     * Returns packed `Long` (lower 32 bits = rms float bits, upper 32 bits = zcr float bits),
+     * or `null` when running on JVM fallback.
+     */
+    fun computePcmRmsZcrOrNull(samples: ShortArray, count: Int): Long? {
+        if (!loaded || count <= 0 || count > samples.size) return null
+        return runCatching { nativeComputePcmRmsZcr(samples, count) }.getOrNull()
+    }
 }
 

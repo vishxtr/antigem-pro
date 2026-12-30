@@ -14,7 +14,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 
-internal enum class SpeechProblem { KEY, URL, VOICE, LANGUAGE, TEMPLATE, AUTH, LIMIT, AUDIO, NETWORK, DEVICE, REQUEST }
+internal enum class SpeechProblem { KEY, URL, VOICE, LANGUAGE, TEMPLATE, AUTH, LIMIT, AUDIO, NETWORK, DEVICE, NEUTTS, REQUEST }
 internal class SpeechFailure(val problem: SpeechProblem, val status: Int? = null) : Exception()
 
 /** Never show server bodies or transport exception messages. Both can contain credentials or spoken text. */
@@ -28,6 +28,7 @@ internal fun Throwable.speechMessage(): String = when ((this as? SpeechFailure)?
     SpeechProblem.LIMIT -> L.speech.limitError
     SpeechProblem.AUDIO -> L.speech.audioError
     SpeechProblem.DEVICE -> L.components.readAloud.ttsUnavailable
+    SpeechProblem.NEUTTS -> L.speech.neuttsMissing
     SpeechProblem.REQUEST -> L.speech.requestError((this as SpeechFailure).status.toString())
     else -> L.speech.networkError
 }
@@ -75,7 +76,7 @@ internal object SpeechApi {
         val lang = p.language.trim()
         var url = p.endpoint.toHttpUrl()
         val body = when (p.provider) {
-            VoiceProvider.DEVICE -> error("Device speech has no HTTP request")
+            VoiceProvider.DEVICE, VoiceProvider.NEUTTS -> error("On-device speech has no HTTP request")
             VoiceProvider.GOOGLE -> buildJsonObject {
                 putJsonObject("input") { put("text", text) }
                 putJsonObject("voice") {

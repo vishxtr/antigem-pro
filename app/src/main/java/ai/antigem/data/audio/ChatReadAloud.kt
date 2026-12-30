@@ -365,8 +365,21 @@ object ChatReadAloud {
             val profiles = VoiceProfiles.chat(app)
             val profile = profiles.current.value
             val sentences = segmentText(cleaned)
-            val parts = if (profile.online) onlineBlocks(sentences) else sentences
-            val cacheDir = if (profile.online) app.cacheDir else null
+            val useBlocks = profile.usesBlockPlayback
+            val parts = when {
+                profile.online -> onlineBlocks(sentences)
+                profile.isNeuTts -> sentences.flatMap { seg ->
+                    NeuTtsEngine.splitForNeuTts(seg.text).mapIndexed { idx, piece ->
+                        SpeechSegment(piece, paragraphBreakBefore = seg.paragraphBreakBefore && idx == 0)
+                    }
+                }
+                else -> sentences
+            }
+            val cacheDir = if (useBlocks) app.cacheDir else null
+            val homeDir = if (profile.isNeuTts) ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(app).also {
+                NeuTtsEngine.ensureBuiltinVoices(app, it)
+                NeuTtsEngine.ensureDataAssets(app, it)
+            } else null
             var empty = false
             val proceed = synchronized(lock) {
                 if (token != activeToken) return@synchronized false
@@ -375,8 +388,22 @@ object ChatReadAloud {
                     empty = true
                     return@synchronized false
                 }
-                if (profile.online) online = OnlineReader(profiles, profile, parts, _state.value.speed, cacheDir)
-                else deviceProfile = profile
+                if (profile.isNeuTts && homeDir != null) {
+                    online = OnlineReader(
+                        blocks = parts,
+                        speed = _state.value.speed,
+                        dispatcher = Dispatchers.Main.immediate,
+                        synthesize = { text ->
+                            NeuTtsEngine.synthesizeWav(homeDir, text, profile.voice, profile.language, cacheDir)
+                        },
+                        cache = SpeechSessionCache(cacheDir),
+                        play = { audio, controls, position -> playSpeechAudio(audio, controls, onPosition = position) }
+                    )
+                } else if (profile.online) {
+                    online = OnlineReader(profiles, profile, parts, _state.value.speed, cacheDir)
+                } else {
+                    deviceProfile = profile
+                }
                 segments = parts
                 currentSegmentIndex = 0
                 currentCharOffset = 0
@@ -390,7 +417,7 @@ object ChatReadAloud {
                     segmentIndex = 0,
                     segmentCount = parts.size,
                     segments = parts,
-                    online = profile.online
+                    online = useBlocks
                 )
                 _progress.value = ReadAloudProgress(segmentIndex = 0, wordStart = 0, wordEnd = 0)
                 true
@@ -906,6 +933,7 @@ object ChatReadAloud {
         var s = MemoryBlocks.strip(raw)
         s = JarvisText.report(s)
         if (s.isBlank()) return ""
+        ai.antigem.data.pro.AntiproRustCore.cleanSpeechTextOrNull(s)?.let { return it }
 
         s = fencedBacktick.replace(s, "\n")
         s = fencedTilde.replace(s, "\n")

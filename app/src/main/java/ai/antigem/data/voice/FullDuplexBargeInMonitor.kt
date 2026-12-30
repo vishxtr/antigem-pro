@@ -77,8 +77,16 @@ class FullDuplexBargeInMonitor(
                 while (running.get() && !fired.get()) {
                     val n = runCatching { rec.read(buf, 0, buf.size) }.getOrDefault(-1)
                     if (n <= 0) continue
-                    val rms = ContinuousMicSession.computeRms(buf, n)
-                    val zcr = computeZcr(buf, n)
+                    val packed = ai.antigem.data.pro.AntiproRustCore.computePcmRmsZcrOrNull(buf, n)
+                    val rms: Double
+                    val zcr: Double
+                    if (packed != null) {
+                        rms = java.lang.Float.intBitsToFloat((packed and 0xFFFFFFFFL).toInt()).toDouble()
+                        zcr = java.lang.Float.intBitsToFloat((packed ushr 32).toInt()).toDouble()
+                    } else {
+                        rms = ContinuousMicSession.computeRms(buf, n)
+                        zcr = computeZcr(buf, n)
+                    }
                     if (detector.onFrame(rms, android.os.SystemClock.elapsedRealtime(), zcr)) {
                         if (fired.compareAndSet(false, true)) {
                             running.set(false)

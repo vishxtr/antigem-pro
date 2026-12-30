@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun ReadAloudSettings() {
@@ -31,6 +32,7 @@ internal fun ReadAloudSettings() {
 
 internal val VoiceProvider.title: String get() = when (this) {
     VoiceProvider.DEVICE -> L.jarvis.settings.thisDevice
+    VoiceProvider.NEUTTS -> L.speech.neutts
     VoiceProvider.GOOGLE -> L.jarvis.settings.googleCloud
     VoiceProvider.OPENAI -> L.settings.targets.openAi
     VoiceProvider.FISH -> L.speech.fish
@@ -84,16 +86,21 @@ internal fun VoiceSettings(store: VoiceProfiles, chat: Boolean) {
             }
         }
         if (chat) SearchableSetting(SettingsSection.READ_ALOUD, L.settings.targets.voiceEngine,
-            keywords = "speech text to speech tts android fish audio elevenlabs openai google custom", content = choice)
+            keywords = "speech text to speech tts android neutts offline fish audio elevenlabs openai google custom", content = choice)
         else SearchableSetting(SettingsSection.JARVIS_ENGINE, L.settings.targets.voiceEngine,
-            keywords = "text to speech tts android fish audio elevenlabs openai google custom",
+            keywords = "text to speech tts android neutts offline fish audio elevenlabs openai google custom",
             jarvis = "jarvis_voice_engine", content = choice)
+        if (p.isNeuTts) VoiceInset {
+            VoiceHint(L.speech.neuttsDisclosure)
+            if (!chat) VoiceHint(L.jarvis.settings.ifTheOnlineVoiceFailsJarvis)
+        }
         if (p.online) VoiceInset {
             VoiceHint(if (chat) L.speech.chatDisclosure else L.speech.jarvisDisclosure)
             if (!chat) VoiceHint(L.jarvis.settings.ifTheOnlineVoiceFailsJarvis)
         }
     }
     key(provider) {
+        if (p.isNeuTts) NeuTtsStatusCard(store, chat)
         if (p.online) SettingsCardRow {
             if (custom || provider == VoiceProvider.OPENAI) {
                 VoiceInset {
@@ -245,3 +252,113 @@ private fun CustomRequest(store: VoiceProfiles, p: VoiceProfile, chat: Boolean) 
         }
     }
 }
+
+@Composable
+private fun NeuTtsStatusCard(store: VoiceProfiles, chat: Boolean) {
+    val context = LocalContext.current
+    val homeDir = remember { ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context) }
+    val dlStates by ai.antigem.data.pro.OptionalAssetDownloader.states.collectAsState()
+    var refresh by remember { mutableIntStateOf(0) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+    var showTokenDialog by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val st = remember(refresh, dlStates) { NeuTtsEngine.status(homeDir) }
+    val bbDl = dlStates["neutts_mini_1"]
+    val decDl = dlStates["neutts_decoder_q8"]
+    val isDownloading = (bbDl?.phase == ai.antigem.data.pro.OptionalAssetDownloader.Phase.DOWNLOADING) ||
+        (decDl?.phase == ai.antigem.data.pro.OptionalAssetDownloader.Phase.DOWNLOADING)
+    val hfSaved = remember(refresh) { ai.antigem.data.pro.OptionalAssetDownloader.maskedHfToken(context) }
+
+    SettingsCardRow {
+        VoiceInset {
+            Text(L.speech.neutts, style = MaterialTheme.typography.titleMedium)
+            VoiceHint(st.summary, error = !st.weightsReady)
+            VoiceHint(
+                "Backbone: ${if (st.backboneReady) "Ready" else "Missing (~52 MB)"} · " +
+                    "Decoder: ${if (st.decoderReady) "Ready" else "Missing (~24 MB)"} · " +
+                    "Runtime: ${if (st.runtimeReady) "Ready" else "Missing"}"
+            )
+            VoiceHint(
+                hfSaved?.let { "HF token: $it" }
+                    ?: "Add a read-only Hugging Face token to download NeuTTS Mini 1 weights."
+            )
+            if (isDownloading) {
+                val bbPct = if (st.backboneReady) 100 else (bbDl?.percent ?: 0)
+                val decPct = if (st.decoderReady) 100 else (decDl?.percent ?: 0)
+                val pct = NeuTtsEngine.combinedDownloadPercent(bbPct, decPct)
+                LinearProgressIndicator(progress = { pct / 100f }, modifier = Modifier.fillMaxWidth())
+                val activeMsg = listOfNotNull(bbDl?.takeIf { it.phase == ai.antigem.data.pro.OptionalAssetDownloader.Phase.DOWNLOADING }?.message,
+                    decDl?.takeIf { it.phase == ai.antigem.data.pro.OptionalAssetDownloader.Phase.DOWNLOADING }?.message).firstOrNull()
+                VoiceHint(activeMsg ?: "Downloading… $pct%")
+            }
+            statusMessage?.let { VoiceHint(it) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (isDownloading) {
+                    TextButton(onClick = {
+                        ai.antigem.data.pro.OptionalAssetDownloader.cancel("neutts_mini_1")
+                        ai.antigem.data.pro.OptionalAssetDownloader.cancel("neutts_decoder_q8")
+                    }) { Text("Cancel", color = MaterialTheme.colorScheme.error) }
+                } else if (!st.weightsReady) {
+                    Button(
+                        onClick = {
+                            val token = ai.antigem.data.pro.OptionalAssetDownloader.loadHfToken(context)
+                            if (token == null) {
+                                showTokenDialog = true
+                                return@Button
+                            }
+                            scope.launch {
+                                val results = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    val specs = ai.antigem.data.pro.LocalModelRegistry.SPECS.filter {
+                                        it.id == "neutts_mini_1" || it.id == "neutts_decoder_q8"
+                                    }
+                                    specs.map { spec ->
+                                        ai.antigem.data.pro.OptionalAssetDownloader.downloadOne(homeDir, spec, token).second
+                                    }
+                                }
+                                refresh++
+                                statusMessage = results.joinToString(" · ")
+                            }
+                        }
+                    ) { Text(if (hfSaved == null) "Add HF token" else "Download models") }
+                } else {
+                    TextButton(onClick = {
+                        val specs = ai.antigem.data.pro.LocalModelRegistry.SPECS.filter {
+                            it.id == "neutts_mini_1" || it.id == "neutts_decoder_q8"
+                        }
+                        specs.forEach { ai.antigem.data.pro.OptionalAssetDownloader.deleteAsset(homeDir, it) }
+                        refresh++
+                        statusMessage = "NeuTTS weights removed."
+                    }) { Text("Delete models", color = MaterialTheme.colorScheme.error) }
+                }
+                TextButton(onClick = {
+                    if (chat) ChatReadAloud.stop()
+                    store.select(VoiceProvider.DEVICE)
+                }) { Text("Switch to Default") }
+            }
+        }
+    }
+
+    if (showTokenDialog && LocalSettingsPresented.current) {
+        var tokenInput by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showTokenDialog = false },
+            title = { Text("Hugging Face token") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    VoiceHint("Saved encrypted on this device and sent only to huggingface.co / *.hf.co.")
+                    SettingsField("Read-only token", tokenInput, Modifier.fillMaxWidth(), secret = true) { tokenInput = it }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = tokenInput.trim().isNotEmpty(), onClick = {
+                    ai.antigem.data.pro.OptionalAssetDownloader.saveHfToken(context, tokenInput)
+                    refresh++
+                    showTokenDialog = false
+                    statusMessage = "HF token saved. Tap Download models to fetch NeuTTS weights."
+                }) { Text(L.common.save) }
+            },
+            dismissButton = { TextButton(onClick = { showTokenDialog = false }) { Text(L.common.cancel) } }
+        )
+    }
+}
+

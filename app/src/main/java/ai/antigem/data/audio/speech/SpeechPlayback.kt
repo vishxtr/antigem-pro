@@ -122,7 +122,13 @@ internal fun TextToSpeech.applyVoice(profile: VoiceProfile, pitch: Float): Boole
 internal suspend fun testSpeech(
     context: Context, profiles: VoiceProfiles, profile: VoiceProfile, text: String, speed: Float, pitch: Float, chat: Boolean
 ) {
-    if (profile.online) {
+    if (profile.isNeuTts) {
+        val homeDir = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context)
+        NeuTtsEngine.ensureBuiltinVoices(context, homeDir)
+        NeuTtsEngine.ensureDataAssets(context, homeDir)
+        val bytes = NeuTtsEngine.synthesizeWav(homeDir, text, profile.voice, profile.language, context.cacheDir)
+        playSpeechAudio(bytes, PlaybackControls(NeuTtsEngine.safeSpeed(speed)))
+    } else if (profile.online) {
         val bytes = SpeechApi.synthesize(profiles, profile, text, if (chat) 1f else speed, pitch)
         playSpeechAudio(bytes, PlaybackControls(if (chat) speed else 1f))
     } else withDevice(context) { engine ->

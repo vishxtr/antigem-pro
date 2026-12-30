@@ -160,18 +160,43 @@ object JarvisVoice {
         requestFocus()
         val profiles = JarvisPreferences.voices
         val profile = profiles.current.value
+        var useNeuTts = profile.isNeuTts
         var online = profile.online
+        val homeDir = if (useNeuTts) ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(app).also {
+            NeuTtsEngine.ensureBuiltinVoices(app, it)
+            NeuTtsEngine.ensureDataAssets(app, it)
+        } else null
         _lastError.value = null
+        val ttsUsage = if (ai.antigem.data.voice.FullDuplexBargeInMonitor.enabled) {
+            AudioAttributes.USAGE_VOICE_COMMUNICATION
+        } else {
+            AudioAttributes.USAGE_ASSISTANT
+        }
         for (chunk in chunks(text)) {
+            if (useNeuTts && homeDir != null) {
+                try {
+                    val safeRate = NeuTtsEngine.safeSpeed(JarvisPreferences.ttsRate.value)
+                    for (sub in NeuTtsEngine.splitForNeuTts(chunk)) {
+                        // NeuTTS Mini 1 doesn't support Hindi yet: seamlessly route Devanagari to Android TTS.
+                        if (NeuTtsEngine.containsDevanagari(sub)) {
+                            speakAndroid(sub)
+                        } else {
+                            val bytes = NeuTtsEngine.synthesizeWav(homeDir, sub, profile.voice, profile.language, app.cacheDir)
+                            playSpeechAudio(bytes, PlaybackControls(safeRate), usage = ttsUsage)
+                        }
+                    }
+                    continue
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _lastError.value = e.speechMessage()
+                    useNeuTts = false
+                }
+            }
             if (online) {
                 try {
                     val bytes = SpeechApi.synthesize(profiles, profile, chunk,
                         JarvisPreferences.ttsRate.value, JarvisPreferences.ttsPitch.value)
-                    val ttsUsage = if (ai.antigem.data.voice.FullDuplexBargeInMonitor.enabled) {
-                        AudioAttributes.USAGE_VOICE_COMMUNICATION
-                    } else {
-                        AudioAttributes.USAGE_ASSISTANT
-                    }
                     playSpeechAudio(bytes, usage = ttsUsage)
                     continue
                 } catch (e: kotlinx.coroutines.CancellationException) {

@@ -15,6 +15,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 @Serializable
 internal enum class VoiceProvider(val id: String, val models: List<String> = emptyList()) {
     DEVICE("android"),
+    NEUTTS("neutts", listOf("neutts-mini-1")),
     GOOGLE("google_cloud"),
     OPENAI("openai", listOf("tts-1", "tts-1-hd", "gpt-4o-mini-tts")),
     FISH("fish", listOf("s3-pro", "s3-pro-free", "s2.1-pro", "s2-pro", "drama-3")),
@@ -46,7 +47,9 @@ internal data class VoiceProfile(
     val encryptedKey: String = "",
     val keyOrigin: String = ""
 ) {
-    val online get() = provider != VoiceProvider.DEVICE
+    val isNeuTts get() = provider == VoiceProvider.NEUTTS
+    val online get() = provider != VoiceProvider.DEVICE && provider != VoiceProvider.NEUTTS
+    val usesBlockPlayback get() = online || isNeuTts
     val modelId get() = model.trim().ifEmpty { provider.models.firstOrNull().orEmpty() }
     val hasLanguage get() = when (provider) {
         VoiceProvider.OPENAI -> false
@@ -56,7 +59,7 @@ internal data class VoiceProfile(
     val hasPitch get() = provider == VoiceProvider.DEVICE || provider == VoiceProvider.GOOGLE
     val hasBitrate get() = provider in listOf(VoiceProvider.FISH, VoiceProvider.ELEVEN, VoiceProvider.CUSTOM)
     val endpoint get() = when (provider) {
-        VoiceProvider.DEVICE -> ""
+        VoiceProvider.DEVICE, VoiceProvider.NEUTTS -> ""
         VoiceProvider.OPENAI -> url.trim().trimEnd('/').ifBlank { "https://api.openai.com/v1" } + "/audio/speech"
         VoiceProvider.GOOGLE -> "https://texttospeech.googleapis.com/v1/text:synthesize"
         VoiceProvider.FISH -> "https://api.fish.audio/v1/tts"

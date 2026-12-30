@@ -56,13 +56,24 @@ object LocalModelRegistry {
         ),
         ModelSpec(
             id = "neutts_mini_1",
-            label = "NeuTTS Mini 1 (Q8_0)",
+            label = "NeuTTS Mini 1 Backbone (Q8_0)",
             relativePath = "neutts/neutts-backbone-q8_0.gguf",
-            approxSizeMb = 81,
+            approxSizeMb = 52,
             minBytes = 10_000_000L,
             recommendedThreads = 2,
-            note = "Offline EN CPU TTS (~48ms first word; gated HF token required, no Hindi yet)",
+            note = "Offline CPU TTS backbone (9 langs, ~48ms first word; gated HF token required)",
             downloadUrl = "https://huggingface.co/neuphonic/neutts-mini-1/resolve/main/neutts-backbone-q8_0.gguf",
+            isGated = true
+        ),
+        ModelSpec(
+            id = "neutts_decoder_q8",
+            label = "NeuTTS Mini 1 Decoder (Q8_0)",
+            relativePath = "neutts/neutts-decoder-q8_0.gguf",
+            approxSizeMb = 24,
+            minBytes = 5_000_000L,
+            recommendedThreads = 2,
+            note = "Required companion audio decoder for NeuTTS Mini 1 (gated HF token required)",
+            downloadUrl = "https://huggingface.co/neuphonic/neutts-mini-1/resolve/main/neutts-decoder-q8_0.gguf",
             isGated = true
         ),
         ModelSpec(

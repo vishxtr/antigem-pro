@@ -931,6 +931,274 @@ pub unsafe extern "C" fn Java_ai_antigem_data_pro_AntiproRustCore_nativeBatchSco
     string_to_jstring(env, &res)
 }
 
+/// Fast single-pass Devanagari script detector (Hindi/Marathi/Sanskrit/Nepali).
+pub fn has_devanagari(text: &str) -> bool {
+    text.chars().any(|c| {
+        let code = c as u32;
+        (0x0900..=0x097F).contains(&code) || (0xA8E0..=0xA8FF).contains(&code)
+    })
+}
+
+/// Fast single-pass Markdown/HTML/URL/code-block stripper for Read Aloud / TTS.
+/// Replaces 20+ JVM regex passes with minimal allocations for smooth 120 Hz scrolling.
+pub fn clean_speech_text(raw: &str) -> String {
+    if raw.trim().is_empty() {
+        return String::new();
+    }
+    let mut out = String::with_capacity(raw.len());
+    let mut in_fence_bt = false;
+    let mut in_fence_tilde = false;
+
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("```") {
+            in_fence_bt = !in_fence_bt;
+            if !out.ends_with('\n') && !out.is_empty() {
+                out.push('\n');
+            }
+            continue;
+        }
+        if trimmed.starts_with("~~~") {
+            in_fence_tilde = !in_fence_tilde;
+            if !out.ends_with('\n') && !out.is_empty() {
+                out.push('\n');
+            }
+            continue;
+        }
+        if in_fence_bt || in_fence_tilde || trimmed.is_empty() {
+            continue;
+        }
+        // Skip markdown horizontal rules & table dividers
+        if trimmed.len() >= 3
+            && trimmed
+                .chars()
+                .all(|c| c == '-' || c == '*' || c == '_' || c == '|' || c == ':' || c.is_whitespace())
+        {
+            continue;
+        }
+
+        // Strip leading heading hashes, blockquotes, and bullet prefixes
+        let mut s = trimmed;
+        if s.starts_with('#') {
+            let after = s.trim_start_matches('#');
+            if after.starts_with(' ') || after.starts_with('\t') {
+                s = after.trim_start();
+            }
+        }
+        while let Some(rest) = s.strip_prefix('>') {
+            s = rest.trim_start();
+        }
+        for prefix in ["- [ ] ", "- [x] ", "- [X] ", "* [ ] ", "* [x] ", "* [X] ", "+ [ ] ", "+ [x] ", "+ [X] "] {
+            if let Some(rest) = s.strip_prefix(prefix) {
+                s = rest.trim_start();
+            }
+        }
+        for prefix in ["- ", "* ", "+ ", "• ", "◦ "] {
+            if let Some(rest) = s.strip_prefix(prefix) {
+                s = rest.trim_start();
+                break;
+            }
+        }
+
+        // Single-pass inline cleanup: skip HTML tags, bare URLs, inline code backticks,
+        // emphasis markers, and LaTeX delimiters while keeping markdown link text.
+        let bytes = s.as_bytes();
+        let mut i = 0;
+        let mut line_buf = String::with_capacity(s.len());
+        let mut last_space = true;
+
+        let push_space = |buf: &mut String, ls: &mut bool| {
+            if !*ls && !buf.is_empty() {
+                buf.push(' ');
+                *ls = true;
+            }
+        };
+
+        while i < bytes.len() {
+            let rest = &s[i..];
+            // Strip bare URLs
+            if rest.starts_with("https://") || rest.starts_with("http://") || rest.starts_with("file://") {
+                push_space(&mut line_buf, &mut last_space);
+                while i < bytes.len() && !bytes[i].is_ascii_whitespace() {
+                    i += 1;
+                }
+                continue;
+            }
+            // Strip markdown images ![alt](url)
+            if rest.starts_with("![") {
+                if let Some(close) = rest.find("](") {
+                    if let Some(end_paren) = rest[close + 2..].find(')') {
+                        i += close + 2 + end_paren + 1;
+                        push_space(&mut line_buf, &mut last_space);
+                        continue;
+                    }
+                }
+            }
+            // Unwrap markdown links [label](url) -> label
+            if bytes[i] == b'[' {
+                if let Some(mid) = rest.find("](") {
+                    if let Some(end_paren) = rest[mid + 2..].find(')') {
+                        let label = &rest[1..mid];
+                        for ch in label.chars() {
+                            if ch == '*' || ch == '`' || ch == '~' {
+                                continue;
+                            }
+                            if ch.is_whitespace() {
+                                push_space(&mut line_buf, &mut last_space);
+                            } else {
+                                line_buf.push(ch);
+                                last_space = false;
+                            }
+                        }
+                        i += mid + 2 + end_paren + 1;
+                        continue;
+                    }
+                }
+            }
+            // Strip HTML tags <...>
+            if bytes[i] == b'<' {
+                if let Some(end_gt) = rest.find('>') {
+                    if end_gt > 1 {
+                        let next_b = bytes[i + 1];
+                        if next_b.is_ascii_alphabetic() || next_b == b'/' {
+                            i += end_gt + 1;
+                            push_space(&mut line_buf, &mut last_space);
+                            continue;
+                        }
+                    }
+                }
+            }
+            // Strip LaTeX delimiters $$ \[ \] \( \)
+            if rest.starts_with("$$") || rest.starts_with("\\[") || rest.starts_with("\\]") || rest.starts_with("\\(") || rest.starts_with("\\)") {
+                i += 2;
+                push_space(&mut line_buf, &mut last_space);
+                continue;
+            }
+            let ch = rest.chars().next().unwrap();
+            let ch_len = ch.len_utf8();
+            match ch {
+                '*' | '`' | '~' => {}
+                '|' => {
+                    line_buf.push(',');
+                    last_space = false;
+                    push_space(&mut line_buf, &mut last_space);
+                }
+                c if c == '\t' || c == ' ' => push_space(&mut line_buf, &mut last_space),
+                c => {
+                    line_buf.push(c);
+                    last_space = false;
+                }
+            }
+            i += ch_len;
+        }
+
+        let cleaned_line = line_buf.trim();
+        if !cleaned_line.is_empty() {
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push('\n');
+            }
+            out.push_str(cleaned_line);
+        }
+    }
+    out.trim().to_string()
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_ai_antigem_data_pro_AntiproRustCore_nativeHasDevanagari(
+    env: *mut JNIEnv,
+    _class: *mut c_void,
+    text: *mut c_void,
+) -> u8 {
+    let t = jstring_to_string(env, text);
+    if has_devanagari(&t) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_ai_antigem_data_pro_AntiproRustCore_nativeCleanSpeechText(
+    env: *mut JNIEnv,
+    _class: *mut c_void,
+    raw: *mut c_void,
+) -> *mut c_void {
+    let r = jstring_to_string(env, raw);
+    let cleaned = clean_speech_text(&r);
+    string_to_jstring(env, &cleaned)
+}
+
+/// Zero-allocation single-pass PCM16 RMS + DC-offset-hysteresis ZCR (±4 deadzone).
+/// Matches `ContinuousMicSession.computeRms` and `FullDuplexBargeInMonitor.computeZcr`.
+pub fn compute_pcm_rms_and_zcr(samples: &[i16]) -> (f64, f64) {
+    let n = samples.len();
+    if n == 0 {
+        return (0.0, 0.0);
+    }
+    const ZCR_DEADZONE: i32 = 4;
+    let mut sum_sq: f64 = 0.0;
+    let mut crossings: usize = 0;
+    let mut prev_sign: i32 = 0;
+
+    for &raw in samples {
+        let s = raw as i32;
+        let sf = raw as f64;
+        sum_sq += sf * sf;
+
+        let cur_sign = if s > ZCR_DEADZONE {
+            1
+        } else if s < -ZCR_DEADZONE {
+            -1
+        } else {
+            prev_sign
+        };
+        if prev_sign != 0 && cur_sign != prev_sign {
+            crossings += 1;
+        }
+        prev_sign = cur_sign;
+    }
+
+    let rms = (sum_sq / (n as f64)).sqrt();
+    let zcr = if n <= 1 {
+        0.0
+    } else {
+        (crossings as f64) / ((n - 1) as f64)
+    };
+    (rms, zcr)
+}
+
+/// Packs `(rms_f32_bits, zcr_f32_bits)` into a single `jlong` (lower=rms, upper=zcr)
+/// for zero-allocation calls on the 20 ms microphone thread.
+#[no_mangle]
+pub unsafe extern "C" fn Java_ai_antigem_data_pro_AntiproRustCore_nativeComputePcmRmsZcr(
+    env: *mut JNIEnv,
+    _class: *mut c_void,
+    samples_arr: *mut c_void,
+    count: c_int,
+) -> i64 {
+    if env.is_null() || samples_arr.is_null() || count <= 0 {
+        return 0;
+    }
+    let funcs = (*env).functions;
+    if funcs.is_null() {
+        return 0;
+    }
+    let fn_ptr = funcs as *const *const c_void;
+    let get_elems: extern "C" fn(*mut JNIEnv, *mut c_void, *mut u8) -> *mut i16 =
+        std::mem::transmute(*fn_ptr.add(186));
+    let rel_elems: extern "C" fn(*mut JNIEnv, *mut c_void, *mut i16, c_int) =
+        std::mem::transmute(*fn_ptr.add(194));
+
+    let ptr = get_elems(env, samples_arr, std::ptr::null_mut());
+    if ptr.is_null() {
+        return 0;
+    }
+    let slice = std::slice::from_raw_parts(ptr, count as usize);
+    let (rms, zcr) = compute_pcm_rms_and_zcr(slice);
+    // JNI_ABORT (2): read-only access, skip copying back to JVM heap.
+    rel_elems(env, samples_arr, ptr, 2);
+
+    let lo = (rms as f32).to_bits() as u64;
+    let hi = (zcr as f32).to_bits() as u64;
+    ((hi << 32) | lo) as i64
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1052,6 +1320,38 @@ mod tests {
         assert!(out.contains("src/a.kt:4:"));
         assert!(!out.contains("src/a.kt:9:"));
         assert!(out.contains("6 extra match(es) collapsed"));
+    }
+
+    #[test]
+    fn detects_devanagari_and_cleans_speech_markdown() {
+        assert!(!has_devanagari("Hello world"));
+        assert!(!has_devanagari("Aaj mausam accha hai"));
+        assert!(has_devanagari("नमस्ते दुनिया"));
+        assert!(has_devanagari("Hello नमस्ते"));
+
+        let md = "# Title\n\nCheck **bold** and [Docs](https://example.com) https://foo.bar/baz\n```kotlin\nval x = 1\n```\n- item <b>one</b>";
+        let cleaned = clean_speech_text(md);
+        assert!(cleaned.contains("Title"));
+        assert!(cleaned.contains("Check bold and Docs"));
+        assert!(cleaned.contains("item one"));
+        assert!(!cleaned.contains("https://"));
+        assert!(!cleaned.contains("val x = 1"));
+        assert!(!cleaned.contains("<b>"));
+    }
+
+    #[test]
+    fn computes_pcm_rms_and_zcr_with_deadzone() {
+        assert_eq!(compute_pcm_rms_and_zcr(&[]), (0.0, 0.0));
+        // Tiny DC jitter inside ±4 deadzone has 0 crossings
+        let jitter = [2i16, -2, 3, -3, 1, -1];
+        let (rms_j, zcr_j) = compute_pcm_rms_and_zcr(&jitter);
+        assert!(rms_j > 0.0);
+        assert_eq!(zcr_j, 0.0);
+        // Alternating loud wave crosses every sample
+        let wave = [1000i16, -1000, 1000, -1000, 1000];
+        let (rms_w, zcr_w) = compute_pcm_rms_and_zcr(&wave);
+        assert!((rms_w - 1000.0).abs() < 0.01);
+        assert!((zcr_w - 1.0).abs() < 0.001);
     }
 }
 

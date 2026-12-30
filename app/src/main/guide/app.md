@@ -163,6 +163,10 @@ Notes and to-dos are for everyday material. Private Space has separate protectio
 Read aloud plays an answer. Dictation turns speech into a draft. Live calls depend on agent and account support. Jarvis has separate voice, listening, wake and task preferences. When audio is missing check the relevant voice profile, quiet mode, microphone permission and playback route.
 Teams groups AI members with roles, tasks and their own conversations. Member preferences and knowledge can differ from an ordinary chat. Jarvis can coordinate tasks when its tools are configured. Never assume a task finished without a result.
 
+## Offline voice with NeuTTS Mini 1
+Open Control Hub → Tools → **TTS Engine (Voice Output)** or Settings → Read aloud / Jarvis → **Voice engine** to switch between **This device** (Android default) and **NeuTTS Mini 1 (Offline)**.
+Save a read-only Hugging Face token (encrypted on device) to download the NeuTTS Mini 1 backbone (~52 MB) and decoder (~24 MB). The `arm64` native runtime (`libneutts.so`), text front-end data, and 22 built-in voices are bundled. Devanagari (Hindi) replies automatically fall back to Android TTS without disabling NeuTTS.
+
 ## Listen to a team member’s reply
 In a group, team or side chat, tap the play icon (**Read aloud**) beside the time under a member’s reply. Use the player above the message box to pause, resume, change speed or stop. Tap the text preview to open the full-screen reader.
 
