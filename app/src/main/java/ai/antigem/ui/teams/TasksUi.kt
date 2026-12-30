@@ -86,12 +86,17 @@ internal fun TasksList(
     val shown = all.filter { (teamId == null || it.team == teamId) && it.parent == null && matches(it, filter) }.sortedByDescending { it.num }
     TeamsList(bars, introduction) {
         item("filters") {
+            val chipColors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+            )
             LazyRow(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(FILTERS) { f ->
                     val n = all.count { (teamId == null || it.team == teamId) && it.parent == null && matches(it, f) }
                     FilterChip(
                         selected = filter == f, onClick = { filter = f }, shape = RoundedCornerShape(50),
-                        label = { Text(if (n > 0 && f != "done") "${filterLabel(f)} $n" else filterLabel(f)) }
+                        label = { Text(if (n > 0 && f != "done") "${filterLabel(f)} $n" else filterLabel(f)) },
+                        colors = chipColors
                     )
                 }
             }
@@ -227,18 +232,22 @@ fun NewTaskDialog(presetBrief: String = "", onDismiss: () -> Unit, onCreated: (S
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                val dialogChipColors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                )
                 Text(L.teams.tasksUi.forText, style = MaterialTheme.typography.titleSmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    teams.forEach { tm -> FilterChip(selected = to == tm.id, onClick = { to = tm.id }, label = { Text(L.teams.tasksUi.nameTeam(tm.name)) }) }
-                    members.forEach { m -> FilterChip(selected = to == m.id, onClick = { to = m.id }, label = { Text(m.name) }) }
+                    teams.forEach { tm -> FilterChip(selected = to == tm.id, onClick = { to = tm.id }, label = { Text(L.teams.tasksUi.nameTeam(tm.name)) }, colors = dialogChipColors) }
+                    members.forEach { m -> FilterChip(selected = to == m.id, onClick = { to = m.id }, label = { Text(m.name) }, colors = dialogChipColors) }
                 }
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(L.teams.tasksUi.title) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = brief, onValueChange = { brief = it }, label = { Text(L.teams.tasksUi.whatToDo) }, minLines = 3, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = doneWhen, onValueChange = { doneWhen = it }, label = { Text(L.teams.tasksUi.doneWhenOptional) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Text(L.teams.tasksUi.checkedByOptional, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = reviewer == null, onClick = { reviewer = null }, label = { Text(L.teams.tasksUi.nobody) })
-                    members.forEach { m -> FilterChip(selected = reviewer == m.id, onClick = { reviewer = m.id }, label = { Text(m.name) }) }
+                    FilterChip(selected = reviewer == null, onClick = { reviewer = null }, label = { Text(L.teams.tasksUi.nobody) }, colors = dialogChipColors)
+                    members.forEach { m -> FilterChip(selected = reviewer == m.id, onClick = { reviewer = m.id }, label = { Text(m.name) }, colors = dialogChipColors) }
                 }
             }
         },

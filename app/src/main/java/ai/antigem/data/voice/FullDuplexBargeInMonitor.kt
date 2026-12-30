@@ -34,8 +34,11 @@ class FullDuplexBargeInMonitor(
 
     fun isRunning(): Boolean = running.get()
 
+    fun start(preferSpeaker: Boolean = true, onBargeIn: () -> Unit): Boolean =
+        startWithPreRoll(preferSpeaker) { _ -> onBargeIn() }
+
     @android.annotation.SuppressLint("MissingPermission")
-    fun start(preferSpeaker: Boolean = true, onBargeIn: () -> Unit): Boolean {
+    fun startWithPreRoll(preferSpeaker: Boolean = true, onBargeIn: (FloatArray) -> Unit): Boolean {
         if (!running.compareAndSet(false, true)) return true
         fired.set(false)
         detector.reset(android.os.SystemClock.elapsedRealtime())
@@ -72,11 +75,25 @@ class FullDuplexBargeInMonitor(
 
         thread = Thread({
             var triggered = false
+            // 600 ms ring buffer @ 16 kHz preserves the exact first words spoken during barge-in.
+            val preRollCap = 9_600
+            val preRoll = ShortArray(preRollCap)
+            var preWrite = 0
+            var preSize = 0
+            var handoffPcm = FloatArray(0)
             try {
                 val buf = ShortArray(320) // 20 ms @ 16 kHz
                 while (running.get() && !fired.get()) {
                     val n = runCatching { rec.read(buf, 0, buf.size) }.getOrDefault(-1)
                     if (n <= 0) continue
+                    // Push into primitive pre-roll ring buffer (zero heap allocation).
+                    val startIdx = if (n > preRollCap) n - preRollCap else 0
+                    for (i in startIdx until n) {
+                        preRoll[preWrite] = buf[i]
+                        preWrite = (preWrite + 1) % preRollCap
+                    }
+                    preSize = minOf(preRollCap, preSize + (n - startIdx))
+
                     val packed = ai.antigem.data.pro.AntiproRustCore.computePcmRmsZcrOrNull(buf, n)
                     val rms: Double
                     val zcr: Double
@@ -91,16 +108,22 @@ class FullDuplexBargeInMonitor(
                         if (fired.compareAndSet(false, true)) {
                             running.set(false)
                             triggered = true
+                            handoffPcm = FloatArray(preSize)
+                            val readStart = (preWrite - preSize + preRollCap) % preRollCap
+                            for (i in 0 until preSize) {
+                                val s = preRoll[(readStart + i) % preRollCap]
+                                handoffPcm[i] = (s / 32768.0f).coerceIn(-1f, 1f)
+                            }
                         }
                         break
                     }
                 }
             } finally {
-                // Always release mic & communication mode BEFORE handing control back to SpeechRecognizer!
+                // Always release mic & communication mode BEFORE handing control back to STT!
                 releaseRecorder()
             }
             if (triggered) {
-                onBargeIn()
+                onBargeIn(handoffPcm)
             }
         }, "antipro-barge-in").apply {
             isDaemon = true

@@ -78,6 +78,9 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
             ai.antigem.ui.browser.BrowserSessionManager.instance.hibernateBackgroundTabs(
                 keepCount = if (keep <= 0.25f) 0 else 2
             )
+            if (keep <= 0.25f) {
+                ai.antigem.data.audio.speech.NeuTtsJni.release()
+            }
         }
     }
 

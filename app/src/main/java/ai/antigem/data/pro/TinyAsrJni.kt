@@ -1,5 +1,8 @@
 package ai.antigem.data.pro
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 
 /**
@@ -9,6 +12,8 @@ import java.io.File
 object TinyAsrJni {
 
     @Volatile private var loaded: Boolean? = null
+    private val _lastDecodeMs = MutableStateFlow(0L)
+    val lastDecodeMs: StateFlow<Long> = _lastDecodeMs.asStateFlow()
 
     val available: Boolean
         get() {
@@ -27,6 +32,23 @@ object TinyAsrJni {
     fun version(): String = if (available) runCatching { nativeVersion() }.getOrDefault("unavailable") else "unavailable"
 
     /**
+     * Pre-loads [modelFile] into the native persistent cache using a tiny 100 ms silent frame
+     * so the user's first voice turn avoids disk/model initialization lag.
+     */
+    fun warmUp(modelFile: File, nThreads: Int): Boolean {
+        if (!available || !modelFile.isFile) return false
+        val startNs = System.nanoTime()
+        val ok = runCatching {
+            nativeTranscribe(modelFile.absolutePath, FloatArray(1_600), nThreads.coerceIn(1, 4))
+            true
+        }.getOrDefault(false)
+        if (ok) {
+            _lastDecodeMs.value = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+        }
+        return ok
+    }
+
+    /**
      * Transcribes 16 kHz mono float PCM in [-1, 1] using the given `.tzf` model pack.
      * Returns null when JNI is unavailable, inputs are invalid, or decoding fails.
      */
@@ -34,11 +56,14 @@ object TinyAsrJni {
         if (!available || !modelFile.isFile || pcm16k.isEmpty()) return null
         val safePcm = TinyAsrEngine.sanitizePcm(pcm16k)
         val safeThreads = nThreads.coerceIn(1, 4)
-        return runCatching {
+        val startNs = System.nanoTime()
+        val result = runCatching {
             nativeTranscribe(modelFile.absolutePath, safePcm, safeThreads)
                 ?.trim()
                 ?.takeIf { it.isNotEmpty() }
         }.getOrNull()
+        _lastDecodeMs.value = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+        return result
     }
 
     @JvmStatic private external fun nativeVersion(): String

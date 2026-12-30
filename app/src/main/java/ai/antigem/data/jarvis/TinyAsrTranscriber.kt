@@ -149,6 +149,14 @@ class TinyAsrTranscriber(
     private var onPartial: (String) -> Unit = {}
     private var onFinal: (String) -> Unit = {}
     private var onError: (String) -> Unit = {}
+    @Volatile private var pendingBargeInSeed: FloatArray? = null
+
+    /** Hands over PCM captured during barge-in so the very first interrupted words are decoded. */
+    fun seedBargeInAudio(pcm16k: FloatArray) {
+        if (pcm16k.isEmpty()) return
+        val take = minOf(pcm16k.size, MAX_UTTERANCE_SAMPLES / 2)
+        pendingBargeInSeed = if (pcm16k.size == take) pcm16k else pcm16k.copyOfRange(pcm16k.size - take, pcm16k.size)
+    }
 
     @SuppressLint("MissingPermission")
     override fun startTranscriptionSession(
@@ -233,9 +241,17 @@ class TinyAsrTranscriber(
             val shortBuf = ShortArray(CHUNK_SAMPLES)
             val floatBuf = FloatArray(CHUNK_SAMPLES)
             val utterance = FloatArray(MAX_UTTERANCE_SAMPLES)
+            val seed = pendingBargeInSeed
+            pendingBargeInSeed = null
             var utteranceLen = 0
             val preRoll = PcmPreRollBuffer(PRE_ROLL_SAMPLES)
             var heardSpeech = false
+            if (seed != null && seed.isNotEmpty()) {
+                val take = minOf(seed.size, MAX_UTTERANCE_SAMPLES / 2)
+                System.arraycopy(seed, seed.size - take, utterance, 0, take)
+                utteranceLen = take
+                heardSpeech = true
+            }
             var silenceMs = 0L
             var noiseFloor = INITIAL_NOISE_FLOOR
 
@@ -335,12 +351,12 @@ class TinyAsrTranscriber(
     }
 
     private fun releaseHardware() {
-        runCatching { audioRecord?.stop() }
-        runCatching { audioRecord?.release() }
+        runCatching { audioRecord?.stop() }.let { }
+        runCatching { audioRecord?.release() }.let { }
         audioRecord = null
-        runCatching { aec?.release() }
+        runCatching { aec?.release() }.let { }
         aec = null
-        runCatching { ns?.release() }
+        runCatching { ns?.release() }.let { }
         ns = null
     }
 }

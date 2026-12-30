@@ -415,15 +415,19 @@ object JarvisController {
                         hasMic()
                     if (wantBargeIn) {
                         if (!bargeInMonitor.isRunning()) {
-                            bargeInMonitor.start(preferSpeaker = true) {
+                            bargeInMonitor.startWithPreRoll(preferSpeaker = true) { preRoll ->
                                 ai.antigem.data.ipc.ProEventBus.publish("jarvis.barge_in", "mid_speech_interrupt", "voice")
                                 scope.launch(Dispatchers.Main) {
                                     JarvisVoice.stop()
                                     quietUntil = 0L
                                     listenAfterRequested = false
                                     bargeInMonitor.stop()
-                                    // Give Android AudioFlinger ~180ms to free AudioRecord/MODE_IN_COMMUNICATION before SpeechRecognizer opens mic
-                                    delay(180)
+                                    val useTiny = transcriber() === tinyAsrStt
+                                    if (useTiny && preRoll.isNotEmpty()) {
+                                        tinyAsrStt.seedBargeInAudio(preRoll)
+                                    }
+                                    // TinyASR uses AudioRecord directly (25ms release suffices); Android SpeechRecognizer needs ~120ms.
+                                    delay(if (useTiny) 25L else 120L)
                                     if (!listening.value && _phase.value != Phase.OFF && JarvisPreferences.enabled.value) {
                                         startListening(origin = Origin.FOLLOWUP)
                                     }

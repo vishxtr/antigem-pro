@@ -348,14 +348,46 @@ internal fun ColumnScope.ControlHubToolsTab(
                         }
                     }
                     val jarvisSttNow by JarvisPreferences.sttEngine.state.collectAsState()
+                    val lastDecodeMs by ai.antigem.data.pro.TinyAsrJni.lastDecodeMs.collectAsState()
+                    val appCtx = remember(context) { context.applicationContext }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Active: ${tinyMode.label} · Jarvis STT: $jarvisSttNow",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f).padding(end = 6.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        TextButton(
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            enabled = tinyStatus.isEngineUsable,
+                            onClick = {
+                                proActionScope.launch {
+                                    val resolved = ai.antigem.data.pro.TinyAsrEngine.resolveBackend(tinyStatus, JarvisPreferences.sttLanguage.value)
+                                    val pack = ai.antigem.data.pro.TinyAsrEngine.activePackFile(toolsHome, resolved)
+                                        ?: ai.antigem.data.pro.TinyAsrEngine.enPackFile(toolsHome).takeIf { it.isFile }
+                                        ?: ai.antigem.data.pro.TinyAsrEngine.hiPackFile(toolsHome).takeIf { it.isFile }
+                                    val ok = if (pack != null) ai.antigem.data.pro.TinyAsrJni.warmUp(pack, tinyStatus.recommendedThreads) else false
+                                    withContext(Dispatchers.Main) {
+                                        Toast.makeText(
+                                            appCtx,
+                                            if (ok) "TinyASR warmed (${ai.antigem.data.pro.TinyAsrJni.lastDecodeMs.value} ms)" else "TinyASR warm-up skipped",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
+                            }
+                        ) { Text("Warm Up", fontSize = 11.sp, maxLines = 1, softWrap = false) }
+                    }
                     Text(
-                        "Active: ${tinyMode.label} · Jarvis STT: $jarvisSttNow",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        "Thermal: ${ai.antigem.data.pro.ThermalGovernor.compactLabel(thermalStatus)} · " +
+                        "Last decode: ${if (lastDecodeMs > 0L) "$lastDecodeMs ms" else "not measured yet"} · " +
+                            "Thermal: ${ai.antigem.data.pro.ThermalGovernor.compactLabel(thermalStatus)} · " +
                             "MCP save: ~${ai.antigem.data.pro.DeferredMcpCatalog.estimatedTokensSavedPerTurn()} tok/turn · " +
                             ai.antigem.data.pro.ResultTtlCache.shared.statsLine(),
                         fontSize = 10.sp,
@@ -415,17 +447,20 @@ internal fun ColumnScope.ControlHubToolsTab(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         TextButton(
                             onClick = {
-                                scope.launch {
+                                val appCtx = context.applicationContext
+                                proActionScope.launch {
                                     val status = withContext(Dispatchers.IO) {
                                         ai.antigem.data.pro.CodeGraphIndex.indexDir(toolsHome)
                                         ai.antigem.data.pro.CodeGraphIndex.statusLine()
                                     }
-                                    graphStatus = status
-                                    Toast.makeText(context, status, Toast.LENGTH_SHORT).show()
+                                    withContext(Dispatchers.Main) {
+                                        graphStatus = status
+                                        Toast.makeText(appCtx, status, Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
-                        ) { Text("Index Code", fontSize = 11.sp) }
+                        ) { Text("Index Code", fontSize = 11.sp, maxLines = 1, softWrap = false) }
                         TextButton(
                             onClick = {
                                 toolsClip.setText(AnnotatedString(ai.antigem.data.pro.UvEnvHelper.INSTALL_CMD))

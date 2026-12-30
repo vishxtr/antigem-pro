@@ -41,7 +41,7 @@ internal fun Delivery() {
         SearchableSetting(SettingsSection.JARVIS_DELIVERY, L.common.speed, keywords = "voice rate talking fast slow", jarvis = "jarvis_voice_speed") {
             JarvisInset {
                 if (profile.provider == ai.antigem.data.audio.speech.VoiceProvider.ELEVEN) JarvisHint(L.speech.elevenSpeed)
-                SettingsSlider(L.common.speed, P.ttsRate.state.collectAsState().value.toFloat(), 0.5f..2f, 0,
+                SettingsSlider(L.common.speed, P.ttsRate.state.collectAsState().value, 0.5f..2f, 0,
                     format = { L.settings.assistants.speedValue("%.1f".format(it)) }, adjustment = .1f, numericButtons = true, onChange = { P.ttsRate.set(it) })
             }
         }
@@ -49,7 +49,7 @@ internal fun Delivery() {
         SearchableSetting(SettingsSection.JARVIS_DELIVERY, L.jarvis.settings.pitch, keywords = "voice tone high low", jarvis = "jarvis_voice_pitch") {
             JarvisInset {
                 if (!profile.hasPitch) JarvisHint(L.speech.pitchFallback)
-                SettingsSlider(L.jarvis.settings.pitch, P.ttsPitch.state.collectAsState().value.toFloat(), 0.5f..2f, 0,
+                SettingsSlider(L.jarvis.settings.pitch, P.ttsPitch.state.collectAsState().value, 0.5f..2f, 0,
                     format = { "%.1f".format(it) }, adjustment = .1f, numericButtons = true, onChange = { P.ttsPitch.set(it) })
             }
         }

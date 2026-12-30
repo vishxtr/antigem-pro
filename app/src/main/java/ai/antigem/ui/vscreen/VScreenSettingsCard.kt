@@ -70,6 +70,10 @@ fun VScreenSettingsCard(cardBg: Color, cardBorder: BorderStroke, accessReady: Bo
         if (!accessReady) Text(L.vscreen.settingsCard.needsShellAccess, fontSize = 12.sp, color = Amber)
         if (!enabled) return@StepCard
 
+        val chipColors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+            selectedContainerColor = MaterialTheme.colorScheme.primary,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+        )
         Text(L.vscreen.settingsCard.size, modifier = Modifier.searchableSetting(SettingsSection.ANDROID_AUTOMATION, L.vscreen.settingsCard.size), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             VScreen.Size.entries.forEach { s ->
@@ -82,7 +86,8 @@ fun VScreenSettingsCard(cardBg: Color, cardBorder: BorderStroke, accessReady: Bo
                 FilterChip(
                     selected = s == size,
                     onClick = { VScreen.setSize(context, s); size = s },
-                    label = { Text("$label · $w × $h", fontSize = 12.5.sp) }
+                    label = { Text("$label · $w × $h", fontSize = 12.5.sp) },
+                    colors = chipColors
                 )
             }
         }
@@ -94,7 +99,8 @@ fun VScreenSettingsCard(cardBg: Color, cardBorder: BorderStroke, accessReady: Bo
                 FilterChip(
                     selected = m == idle,
                     onClick = { VScreen.setIdleMinutes(context, m); idle = m },
-                    label = { Text(if (m == 0) L.vscreen.settingsCard.never else L.vscreen.settingsCard.minutes(m), fontSize = 12.5.sp) }
+                    label = { Text(if (m == 0) L.vscreen.settingsCard.never else L.vscreen.settingsCard.minutes(m), fontSize = 12.5.sp) },
+                    colors = chipColors
                 )
             }
         }
