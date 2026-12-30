@@ -126,8 +126,8 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
         fun schedule(context: Context) {
             val interval = BackgroundUpdateCheck.get(context)
             val workManager = WorkManager.getInstance(context)
-            // debug builds never check for updates (see AppUpdateManager.checkForUpdates)
-            if (!interval.enabled || BuildConfig.DEBUG) {
+            // debug builds and AntiGem Pro (ai.antipro) never check upstream for updates (see AppUpdateManager.checkForUpdates)
+            if (!interval.enabled || BuildConfig.DEBUG || BuildConfig.APPLICATION_ID == "ai.antipro") {
                 workManager.cancelUniqueWork(WORK_NAME)
                 return
             }
