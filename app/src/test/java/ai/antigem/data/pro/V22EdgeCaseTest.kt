@@ -254,4 +254,21 @@ class V22EdgeCaseTest {
             ai.antigem.data.web.WebSearchManager.normalizeDdgUrl("  https://github.com/vishxtr/antigem-pro  ")
         )
     }
+
+    @Test
+    fun webSearchMcpHelperInstallsScriptAndConfig() {
+        val home = kotlin.io.path.createTempDirectory("antipro-v31-webmcp").toFile()
+        try {
+            assertTrue(WebSearchMcpHelper.ensureInstalled(home, "/tmp/test.sock"))
+            val script = WebSearchMcpHelper.defaultScriptFile(home)
+            val cfg = WebSearchMcpHelper.defaultConfigFile(home)
+            assertTrue(script.isFile)
+            assertTrue(cfg.isFile)
+            assertTrue(script.readText().contains("antipro_web_search"))
+            assertTrue(script.readText().contains("/tmp/test.sock"))
+            assertTrue(cfg.readText().contains("antipro-web-search"))
+        } finally {
+            home.deleteRecursively()
+        }
+    }
 }

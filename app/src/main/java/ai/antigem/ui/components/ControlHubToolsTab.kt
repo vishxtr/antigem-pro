@@ -488,6 +488,27 @@ internal fun ColumnScope.ControlHubToolsTab(
         item {
             Card(shape = RoundedCornerShape(10.dp)) {
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Zero-Key Web Search MCP (OpenCode / All Agents)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Local stdio bridge → DuckDuckGo HTML + Lite fallback via Unix IPC (bypasses flaky remote search endpoints).",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TextButton(onClick = {
+                        val scriptPath = ai.antigem.data.pro.WebSearchMcpHelper.defaultScriptFile(toolsHome).absolutePath
+                        val json = ai.antigem.data.pro.WebSearchMcpHelper.buildMcpConfigJson(scriptPath)
+                        toolsClip.setText(AnnotatedString(json))
+                        Toast.makeText(context, "Copied Web Search MCP JSON", Toast.LENGTH_SHORT).show()
+                    }) {
+                        Text("Copy Web Search MCP", fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(shape = RoundedCornerShape(10.dp)) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Bloodshot Studio (${BloodshotHelper.VERSION})", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     Text(
                         BloodshotHelper.statusLine(toolsHome) +

@@ -59,6 +59,7 @@ object UnixIpcServer {
                 runCatching {
                     val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context)
                     ai.antigem.data.pro.BloodBrowserMcpHelper.ensureDefaultMcpConfig(home)
+                    ai.antigem.data.pro.WebSearchMcpHelper.ensureInstalled(home, sockFile.absolutePath)
                 }
 
                 while (running.get()) {

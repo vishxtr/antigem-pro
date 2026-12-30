@@ -59,3 +59,16 @@ echo "$CERT_OUT" | grep -q "$EXPECTED_CERT" || {
   exit 1
 }
 echo "CERT_MATCH=OK"
+
+if command -v readelf >/dev/null 2>&1; then
+  echo "=== 5/5 Verify 16 KB ELF LOAD alignment (arm64-v8a) ==="
+  for so in app/src/main/jniLibs/arm64-v8a/*.so; do
+    BAD_ALIGN="$(readelf -lW "$so" | awk '/LOAD/ && $NF != "0x4000" && $NF != "0x10000" {print $0}')"
+    if [ -n "$BAD_ALIGN" ]; then
+      echo "ERROR: non-16KB LOAD alignment in $so:"
+      echo "$BAD_ALIGN"
+      exit 1
+    fi
+    echo "ELF_16K_OK: $so"
+  done
+fi

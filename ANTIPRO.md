@@ -2,16 +2,16 @@
 
 **AntiGem Pro** is a high-speed, local-first, side-by-side fork of [AntiGem](https://github.com/antigem/antigem) featuring a **16 KB aligned Rust hot-path core (`libantipro_core.so` v0.3.0)**, **token-efficient multi-agent coordination**, **automatic quota failover**, **low-bandwidth zero-beep voice**, **outbound security/redaction**, and an **offline Pro Suite**.
 
-> **Latest Release:** [`v3.0.0-antipro.30`](https://github.com/vishxtr/antigem-pro/releases/tag/v3.0.0-antipro.30)
-> **Direct APK Download:** https://github.com/vishxtr/antigem-pro/raw/apk-releases/AntiGem-Pro-v3.0.0-antipro.30-arm64.apk
+> **Latest Release:** [`v3.0.0-antipro.31`](https://github.com/vishxtr/antigem-pro/releases/tag/v3.0.0-antipro.31)
+> **Direct APK Download:** https://github.com/vishxtr/antigem-pro/raw/apk-releases/AntiGem-Pro-v3.0.0-antipro.31-arm64.apk
 
 ---
 
 ## Install & Upgrade Safety
 - **Package ID:** `ai.antipro` (installs **side-by-side** alongside official `ai.antigem` and `rs.antigem` — never overwrites them)
 - **Target ABI:** `arm64-v8a` (optimized for Android 15 devices such as Moto G54 5G)
-- **APK Size:** `96,360,591` bytes (`91.90 MB`)
-- **APK SHA-256:** `42bfee268c335b0cf6928a966f7d8181c643eadace4b735f23e80bc68ec122dd`
+- **APK Size:** `114,232,780` bytes (`108.94 MB`, includes offline NeuTTS Mini 1 JNI + 22 voices)
+- **APK SHA-256:** `0110237fb4b988e5a6fa670acf1eeb65a56d7e51bb07259c7a91b76578143ee7`
 - **Signing Cert SHA-256:** `2cb5dbe0134c99bfe94731e341eef29018a5f352696f04462ac8fced5cd7de78` (consistent across all `ai.antipro` builds — **updates in-place with zero data loss**)
 
 ---
@@ -70,14 +70,19 @@
 
 ---
 
-## Verification Evidence (`v3.0.0-antipro.30`)
+## Verification Evidence (`v3.0.0-antipro.31`)
 | Check | Result |
 |---|---|
-| Kotlin Unit Tests (`:app:testDebugUnitTest` Pro + IPC + Voice + Automation + `TermuxRelocationTest`) | **`94/94` passed** across **`25` suites** (`0` failures, `0` errors) |
-| Rust Core (`cargo test` in `rust/antipro_core`) | **`12/12` passed** (`0` failures) |
+| Kotlin Unit Tests (`:app:testDebugUnitTest` Pro + IPC + Voice + Automation + `TermuxRelocationTest` + `NeuTtsIntegrationTest`) | **`101/101` passed** across **`26` suites** (`0` failures, `0` errors) |
+| Rust Core (`cargo test` in `rust/antipro_core`) | **`14/14` passed** (`0` failures) |
 | `apksigner verify` | `Verifies` (V2 `true`), cert SHA-256 `2cb5dbe0134c99bfe94731e341eef29018a5f352696f04462ac8fced5cd7de78` |
 | `zipalign -c 4` | **`OK`** |
-| Inside-APK `libantipro_core.so` ELF `LOAD` | All 4 segments **`0x4000` (16 KB aligned)** |
+| 16 KB ELF `LOAD` alignment (`arm64-v8a`) | **`libantipro_core.so`, `libneutts_jni.so`, `libneutts.so` — all `0x4000` (16 KB aligned)** |
+
+### New in `v3.0.0-antipro.31` (Final Combined Release: NeuTTS Mini 1 + Rust DSP + OpenCode Web Search MCP + 16 KB Gate)
+- **Merged `72e12368`:** Offline **NeuTTS Mini 1 JNI** (`libneutts.so`, `libneutts_jni.so`, 22 `.mtv` voice presets, automatic Devanagari → Android TTS routing, 2-thread CPU cap), **Rust speech/DSP hot paths** (PCM RMS/ZCR + Devanagari/speech-markdown), and **`ControlHubToolsTab.kt`**.
+- **Native Zero-Key Web Search MCP Bridge (`WebSearchMcpHelper`):** Auto-installs `~/.agents/mcp/antipro-web-search.py` + `.json` on startup, forwarding `antipro_web_search` to hardened `WebSearchManager` (DuckDuckGo HTML + Lite fallback via Unix IPC). Added 1-tap **`Copy Web Search MCP`** card in `Control Hub → Tools`.
+- **Permanent 16 KB ELF alignment gate** added to `scripts/antipro-verify.sh` checking every `jniLibs/arm64-v8a/*.so` on every future build.
 
 ### New in `v3.0.0-antipro.30` (OpenCode & Zero-Key IPC Web Search Fix)
 - **Unblocked `websearch` / `webfetch` in `jarvisOpenCode`:** Added explicit `allow` rules in `JarvisController.jarvisOpenCode.extraRules` so hidden Jarvis OpenCode chats never stall/fail on an unseen `Ask` prompt.
