@@ -237,4 +237,21 @@ class V22EdgeCaseTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun webSearchNormalizeDdgUrlWorks() {
+        val raw = "//duckduckgo.com/l/?uddg=https%3A%2F%2Fkotlinlang.org%2Fdocs%2Fhome.html&rut=abc"
+        assertEquals(
+            "https://kotlinlang.org/docs/home.html",
+            ai.antigem.data.web.WebSearchManager.normalizeDdgUrl(raw)
+        )
+        assertEquals(
+            "https://example.com/page",
+            ai.antigem.data.web.WebSearchManager.normalizeDdgUrl("//example.com/page")
+        )
+        assertEquals(
+            "https://github.com/vishxtr/antigem-pro",
+            ai.antigem.data.web.WebSearchManager.normalizeDdgUrl("  https://github.com/vishxtr/antigem-pro  ")
+        )
+    }
 }

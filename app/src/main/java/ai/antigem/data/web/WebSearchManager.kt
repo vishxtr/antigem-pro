@@ -36,17 +36,21 @@ object WebSearchManager {
     private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
 
     private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .followRedirects(true)
         .build()
 
     /**
-     * Searches DuckDuckGo for top web results.
+     * Searches DuckDuckGo for top web results (HTML endpoint with automatic Lite fallback).
      */
     suspend fun search(query: String, maxResults: Int = 5): Result<List<SearchResult>> = withContext(Dispatchers.IO) {
+        val safeMax = maxResults.coerceIn(1, 20)
+        val cleanQuery = query.trim()
+        if (cleanQuery.isEmpty()) return@withContext Result.failure(IllegalArgumentException("Empty search query"))
         try {
-            val encodedQuery = URLEncoder.encode(query, "UTF-8")
+            val encodedQuery = URLEncoder.encode(cleanQuery, "UTF-8")
             val url = "https://html.duckduckgo.com/html/?q=$encodedQuery"
 
             val request = Request.Builder()
@@ -56,58 +60,38 @@ object WebSearchManager {
                 .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
                 .build()
 
-            val response = httpClient.newCall(request).execute()
-            if (!response.isSuccessful) {
-                return@withContext Result.failure(Exception("Search HTTP request failed with code ${response.code}"))
+            val html = httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    val lite = searchLite(cleanQuery, safeMax)
+                    if (lite.isSuccess && lite.getOrNull()?.isNotEmpty() == true) {
+                        return@withContext lite
+                    }
+                    return@withContext Result.failure(Exception("Search HTTP request failed with code ${response.code}"))
+                }
+                response.body?.string() ?: return@withContext searchLite(cleanQuery, safeMax)
             }
-
-            val html = response.body?.string() ?: return@withContext Result.failure(Exception("Empty search response body"))
             val doc = Jsoup.parse(html)
 
             val results = mutableListOf<SearchResult>()
             val resultElements = doc.select(".results .result")
 
             for (element in resultElements) {
-                if (results.size >= maxResults) break
+                if (results.size >= safeMax) break
 
                 val titleElem = element.selectFirst(".result__title a") ?: continue
                 val snippetElem = element.selectFirst(".result__snippet")
 
                 val title = titleElem.text().trim()
-                var resultUrl = titleElem.attr("href")
-
-                // Extract actual destination URL from DDG uddg redirect parameter if present
-                if (resultUrl.contains("uddg=")) {
-                    try {
-                        val parsedUri = Uri.parse(resultUrl)
-                        val actualUrl = parsedUri.getQueryParameter("uddg")
-                        if (!actualUrl.isNullOrBlank()) {
-                            resultUrl = actualUrl
-                        }
-                    } catch (_: Exception) {}
-                }
-
-                // If relative link, convert to absolute
-                if (resultUrl.startsWith("//")) {
-                    resultUrl = "https:$resultUrl"
-                }
-
+                val resultUrl = normalizeDdgUrl(titleElem.attr("href"))
                 val snippet = snippetElem?.text()?.trim() ?: ""
 
                 if (title.isNotBlank() && resultUrl.isNotBlank() && !resultUrl.startsWith("/")) {
-                    results.add(
-                        SearchResult(
-                            title = title,
-                            url = resultUrl,
-                            snippet = snippet
-                        )
-                    )
+                    results.add(SearchResult(title = title, url = resultUrl, snippet = snippet))
                 }
             }
 
             if (results.isEmpty()) {
-                // Fallback attempt: check lite duckduckgo version
-                val liteResults = searchLite(query, maxResults)
+                val liteResults = searchLite(cleanQuery, safeMax)
                 if (liteResults.isSuccess && liteResults.getOrNull()?.isNotEmpty() == true) {
                     return@withContext liteResults
                 }
@@ -115,13 +99,30 @@ object WebSearchManager {
 
             Result.success(results)
         } catch (e: Exception) {
-            Log.e(TAG, "Search failed for query: $query", e)
+            Log.w(TAG, "Primary search failed for query '$cleanQuery', trying lite fallback", e)
+            val lite = searchLite(cleanQuery, safeMax)
+            if (lite.isSuccess && lite.getOrNull()?.isNotEmpty() == true) {
+                return@withContext lite
+            }
             Result.failure(e)
         }
     }
 
+    internal fun normalizeDdgUrl(rawHref: String): String {
+        var resultUrl = rawHref.trim()
+        if (resultUrl.contains("uddg=")) {
+            runCatching {
+                val after = resultUrl.substringAfter("uddg=").substringBefore('&')
+                val decoded = URLDecoder.decode(after, "UTF-8")
+                if (decoded.isNotBlank()) resultUrl = decoded
+            }
+        }
+        if (resultUrl.startsWith("//")) resultUrl = "https:$resultUrl"
+        return resultUrl
+    }
+
     private fun searchLite(query: String, maxResults: Int): Result<List<SearchResult>> {
-        try {
+        return try {
             val encodedQuery = URLEncoder.encode(query, "UTF-8")
             val url = "https://lite.duckduckgo.com/lite/?q=$encodedQuery"
 
@@ -130,8 +131,12 @@ object WebSearchManager {
                 .header("User-Agent", USER_AGENT)
                 .build()
 
-            val response = httpClient.newCall(request).execute()
-            val html = response.body?.string() ?: return Result.failure(Exception("Empty lite response"))
+            val html = httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    return Result.failure(Exception("Lite search HTTP ${response.code}"))
+                }
+                response.body?.string() ?: return Result.failure(Exception("Empty lite response"))
+            }
             val doc = Jsoup.parse(html)
 
             val results = mutableListOf<SearchResult>()
@@ -141,16 +146,16 @@ object WebSearchManager {
             for (i in links.indices) {
                 if (results.size >= maxResults) break
                 val title = links[i].text().trim()
-                val href = links[i].attr("href")
+                val href = normalizeDdgUrl(links[i].attr("href"))
                 val snippet = if (i < snippets.size) snippets[i].text().trim() else ""
 
-                if (title.isNotBlank() && href.isNotBlank()) {
+                if (title.isNotBlank() && href.isNotBlank() && !href.startsWith("/")) {
                     results.add(SearchResult(title, href, snippet))
                 }
             }
-            return Result.success(results)
+            Result.success(results)
         } catch (e: Exception) {
-            return Result.failure(e)
+            Result.failure(e)
         }
     }
 
@@ -170,14 +175,16 @@ object WebSearchManager {
                 .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
                 .build()
 
-            val response = httpClient.newCall(request).execute()
-            if (!response.isSuccessful) {
-                return@withContext Result.failure(Exception("Failed to fetch URL, HTTP ${response.code}"))
+            val (contentType, bodyText) = httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(Exception("Failed to fetch URL, HTTP ${response.code}"))
+                }
+                val ct = response.header("Content-Type") ?: ""
+                val txt = response.body?.string() ?: return@withContext Result.failure(Exception("Empty webpage body"))
+                ct to txt
             }
-
-            val contentType = response.header("Content-Type") ?: ""
             if (!contentType.contains("text/html") && !contentType.contains("application/xhtml") && !contentType.contains("text/plain")) {
-                val rawBody = response.body?.string()?.take(maxLength) ?: ""
+                val rawBody = bodyText.take(maxLength)
                 return@withContext Result.success(
                     WebpageContent(
                         title = targetUrl,
@@ -188,8 +195,7 @@ object WebSearchManager {
                 )
             }
 
-            val html = response.body?.string() ?: return@withContext Result.failure(Exception("Empty webpage body"))
-            val doc: Document = Jsoup.parse(html, targetUrl)
+            val doc: Document = Jsoup.parse(bodyText, targetUrl)
 
             val pageTitle = doc.title().trim().ifEmpty { targetUrl }
 

@@ -163,11 +163,24 @@ object JarvisController {
             app, scope, ChatSessionStore(), vm.openCodePrefs, ai.antigem.data.agent.opencode.OpenCodeBridgeClient(),
             rememberChoices = false,
             // Jarvis asks through jarvis_ask: OpenCode's own question form would wait in a chat nobody looks at
-            extraRules = listOf(kotlinx.serialization.json.buildJsonObject {
-                put("action", kotlinx.serialization.json.JsonPrimitive("question"))
-                put("resource", kotlinx.serialization.json.JsonPrimitive("*"))
-                put("effect", kotlinx.serialization.json.JsonPrimitive("deny"))
-            })
+            extraRules = listOf(
+                kotlinx.serialization.json.buildJsonObject {
+                    put("action", kotlinx.serialization.json.JsonPrimitive("question"))
+                    put("resource", kotlinx.serialization.json.JsonPrimitive("*"))
+                    put("effect", kotlinx.serialization.json.JsonPrimitive("deny"))
+                },
+                // Hidden Jarvis chat cannot show interactive Ask prompts for web lookups
+                kotlinx.serialization.json.buildJsonObject {
+                    put("action", kotlinx.serialization.json.JsonPrimitive("websearch"))
+                    put("resource", kotlinx.serialization.json.JsonPrimitive("*"))
+                    put("effect", kotlinx.serialization.json.JsonPrimitive("allow"))
+                },
+                kotlinx.serialization.json.buildJsonObject {
+                    put("action", kotlinx.serialization.json.JsonPrimitive("webfetch"))
+                    put("resource", kotlinx.serialization.json.JsonPrimitive("*"))
+                    put("effect", kotlinx.serialization.json.JsonPrimitive("allow"))
+                }
+            )
         ).also { it.start() }
     }
 

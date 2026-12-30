@@ -372,6 +372,35 @@ object UnixIpcServer {
                         .put("template", ai.antigem.data.pro.BloodshotHelper.starterBeatTitleTemplate(req.optString("title", "AntiGem Pro")))
                 }
 
+                "web_search" -> {
+                    val query = req.optString("query").trim()
+                    val maxResults = req.optInt("max_results", 5).coerceIn(1, 10)
+                    if (query.isEmpty()) {
+                        JSONObject().put("ok", false).put("error", "Empty query")
+                    } else {
+                        val res = kotlinx.coroutines.runBlocking {
+                            ai.antigem.data.web.WebSearchManager.search(query, maxResults)
+                        }
+                        res.fold(
+                            onSuccess = { list ->
+                                val arr = JSONArray()
+                                list.forEach { r ->
+                                    arr.put(
+                                        JSONObject()
+                                            .put("title", ai.antigem.data.pro.ToolOutputTrimmer.scanAndRedactOutbound(r.title))
+                                            .put("url", r.url)
+                                            .put("snippet", ai.antigem.data.pro.ToolOutputTrimmer.scanAndRedactOutbound(r.snippet))
+                                    )
+                                }
+                                JSONObject().put("ok", true).put("count", list.size).put("results", arr)
+                            },
+                            onFailure = { e ->
+                                JSONObject().put("ok", false).put("error", e.message ?: "web search failed")
+                            }
+                        )
+                    }
+                }
+
                 "antipro_exec" -> {
                     val (ok, msg) = ai.antigem.data.pro.CompactToolDispatcher.dispatchLocal(
                         req.optString("action"),

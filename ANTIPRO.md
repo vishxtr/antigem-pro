@@ -2,16 +2,16 @@
 
 **AntiGem Pro** is a high-speed, local-first, side-by-side fork of [AntiGem](https://github.com/antigem/antigem) featuring a **16 KB aligned Rust hot-path core (`libantipro_core.so` v0.3.0)**, **token-efficient multi-agent coordination**, **automatic quota failover**, **low-bandwidth zero-beep voice**, **outbound security/redaction**, and an **offline Pro Suite**.
 
-> **Latest Release:** [`v3.0.0-antipro.29`](https://github.com/vishxtr/antigem-pro/releases/tag/v3.0.0-antipro.29)
-> **Direct APK Download:** https://github.com/vishxtr/antigem-pro/raw/apk-releases/AntiGem-Pro-v3.0.0-antipro.29-arm64.apk
+> **Latest Release:** [`v3.0.0-antipro.30`](https://github.com/vishxtr/antigem-pro/releases/tag/v3.0.0-antipro.30)
+> **Direct APK Download:** https://github.com/vishxtr/antigem-pro/raw/apk-releases/AntiGem-Pro-v3.0.0-antipro.30-arm64.apk
 
 ---
 
 ## Install & Upgrade Safety
 - **Package ID:** `ai.antipro` (installs **side-by-side** alongside official `ai.antigem` and `rs.antigem` — never overwrites them)
 - **Target ABI:** `arm64-v8a` (optimized for Android 15 devices such as Moto G54 5G)
-- **APK Size:** `92,511,594` bytes (`88.23 MB`)
-- **APK SHA-256:** `90f19efe96622b288d8417185759514eaa94ef540122eaa324bfb63417cba66c`
+- **APK Size:** `96,360,591` bytes (`91.90 MB`)
+- **APK SHA-256:** `42bfee268c335b0cf6928a966f7d8181c643eadace4b735f23e80bc68ec122dd`
 - **Signing Cert SHA-256:** `2cb5dbe0134c99bfe94731e341eef29018a5f352696f04462ac8fced5cd7de78` (consistent across all `ai.antipro` builds — **updates in-place with zero data loss**)
 
 ---
@@ -70,14 +70,19 @@
 
 ---
 
-## Verification Evidence (`v3.0.0-antipro.29`)
+## Verification Evidence (`v3.0.0-antipro.30`)
 | Check | Result |
 |---|---|
-| Kotlin Unit Tests (`:app:testDebugUnitTest` Pro + IPC + Voice + Automation + `TermuxRelocationTest`) | **`93/93` passed** across **`25` suites** (`0` failures, `0` errors) |
+| Kotlin Unit Tests (`:app:testDebugUnitTest` Pro + IPC + Voice + Automation + `TermuxRelocationTest`) | **`94/94` passed** across **`25` suites** (`0` failures, `0` errors) |
 | Rust Core (`cargo test` in `rust/antipro_core`) | **`12/12` passed** (`0` failures) |
 | `apksigner verify` | `Verifies` (V2 `true`), cert SHA-256 `2cb5dbe0134c99bfe94731e341eef29018a5f352696f04462ac8fced5cd7de78` |
 | `zipalign -c 4` | **`OK`** |
 | Inside-APK `libantipro_core.so` ELF `LOAD` | All 4 segments **`0x4000` (16 KB aligned)** |
+
+### New in `v3.0.0-antipro.30` (OpenCode & Zero-Key IPC Web Search Fix)
+- **Unblocked `websearch` / `webfetch` in `jarvisOpenCode`:** Added explicit `allow` rules in `JarvisController.jarvisOpenCode.extraRules` so hidden Jarvis OpenCode chats never stall/fail on an unseen `Ask` prompt.
+- **Hardened `WebSearchManager`:** Wrapped all OkHttp responses in `.use { ... }` (fixing socket leaks), added automatic `searchLite()` fallback on non-2xx HTTP & network exceptions, decoded `uddg=` redirects in Lite results, and enabled `retryOnConnectionFailure(true)`.
+- **Zero-key `web_search` IPC command:** Exposed via `UnixIpcServer` (with outbound redaction) and advertised in `HandoffPacketBuilder`.
 
 ### New in `v3.0.0-antipro.29` (Jarvis Post-Answer `IDLE` Fix)
 - **Stops saying/showing `THINKING / Working` after answering:** Added `JarvisController.shouldReportThinking(isBusy, turnSpoke, hasRunningTool)` so once `turnSpoke == true`, Jarvis immediately drops to `IDLE` unless a real non-Jarvis background tool is still `RUNNING`.
