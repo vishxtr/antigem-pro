@@ -176,13 +176,43 @@ object JarvisVoice {
             if (useNeuTts && homeDir != null) {
                 try {
                     val safeRate = NeuTtsEngine.safeSpeed(JarvisPreferences.ttsRate.value)
-                    for (sub in NeuTtsEngine.splitForNeuTts(chunk)) {
-                        // NeuTTS Mini 1 doesn't support Hindi yet: seamlessly route Devanagari to Android TTS.
-                        if (NeuTtsEngine.containsDevanagari(sub)) {
-                            speakAndroid(sub)
-                        } else {
-                            val bytes = NeuTtsEngine.synthesizeWav(homeDir, sub, profile.voice, profile.language, app.cacheDir)
-                            playSpeechAudio(bytes, PlaybackControls(safeRate), usage = ttsUsage)
+                    val pieces = NeuTtsEngine.splitForFastStart(chunk)
+                    if (pieces.isNotEmpty()) {
+                        kotlinx.coroutines.coroutineScope {
+                            val queue = kotlinx.coroutines.channels.Channel<Pair<String, ByteArray?>>(capacity = 2)
+                            var synthError: Exception? = null
+                            val producer = launch(kotlinx.coroutines.Dispatchers.IO) {
+                                try {
+                                    for (sub in pieces) {
+                                        if (NeuTtsEngine.containsDevanagari(sub)) {
+                                            queue.send(sub to null)
+                                        } else {
+                                            val bytes = NeuTtsEngine.synthesizeWav(
+                                                homeDir, sub, profile.voice, profile.language, app.cacheDir
+                                            )
+                                            queue.send(sub to bytes)
+                                        }
+                                    }
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    synthError = e
+                                } finally {
+                                    queue.close()
+                                }
+                            }
+                            try {
+                                for ((sub, bytes) in queue) {
+                                    if (bytes == null) {
+                                        speakAndroid(sub)
+                                    } else {
+                                        playSpeechAudio(bytes, PlaybackControls(safeRate), usage = ttsUsage)
+                                    }
+                                }
+                            } finally {
+                                producer.cancel()
+                            }
+                            synthError?.let { throw it }
                         }
                     }
                     continue

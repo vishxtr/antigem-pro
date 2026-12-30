@@ -368,8 +368,9 @@ object ChatReadAloud {
             val useBlocks = profile.usesBlockPlayback
             val parts = when {
                 profile.online -> onlineBlocks(sentences)
-                profile.isNeuTts -> sentences.flatMap { seg ->
-                    NeuTtsEngine.splitForNeuTts(seg.text).mapIndexed { idx, piece ->
+                profile.isNeuTts -> sentences.flatMapIndexed { segIdx, seg ->
+                    val pieces = if (segIdx == 0) NeuTtsEngine.splitForFastStart(seg.text) else NeuTtsEngine.splitForNeuTts(seg.text)
+                    pieces.mapIndexed { idx, piece ->
                         SpeechSegment(piece, paragraphBreakBefore = seg.paragraphBreakBefore && idx == 0)
                     }
                 }

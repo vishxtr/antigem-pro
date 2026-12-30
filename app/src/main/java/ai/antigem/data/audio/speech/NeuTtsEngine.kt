@@ -112,6 +112,43 @@ object NeuTtsEngine {
         return out
     }
 
+    /**
+     * Splits [text] with a short first chunk ([firstChunkChars], ~4-8 words) so TTS starts
+     * narrating almost immediately, followed by balanced sentence chunks ([nextChunkChars])
+     * that synthesize in parallel while the previous chunk plays.
+     */
+    fun splitForFastStart(
+        text: String,
+        firstChunkChars: Int = 64,
+        nextChunkChars: Int = 240
+    ): List<String> {
+        val clean = text.trim()
+        if (clean.isEmpty()) return emptyList()
+        val firstCap = firstChunkChars.coerceAtLeast(24)
+        val nextCap = nextChunkChars.coerceAtLeast(64)
+        if (clean.length <= firstCap) return listOf(clean)
+
+        var firstEnd = minOf(firstCap, clean.length)
+        if (firstEnd < clean.length) {
+            val sentence = clean.lastIndexOfAny(charArrayOf('.', '!', '?', '。', '！', '？', '।'), firstEnd - 1)
+            val clause = clean.lastIndexOfAny(charArrayOf(',', ';', ':', '—', '–'), firstEnd - 1)
+            val space = clean.lastIndexOf(' ', firstEnd)
+            when {
+                sentence >= 12 -> firstEnd = sentence + 1
+                clause >= 18 -> firstEnd = clause + 1
+                space >= 12 -> firstEnd = space
+                clean[firstEnd].isLowSurrogate() -> firstEnd--
+            }
+        }
+        val first = clean.substring(0, firstEnd).trim()
+        var restStart = firstEnd
+        while (restStart < clean.length && clean[restStart].isWhitespace()) restStart++
+        if (restStart >= clean.length) return if (first.isNotEmpty()) listOf(first) else emptyList()
+
+        val tail = splitForNeuTts(clean.substring(restStart), nextCap)
+        return if (first.isNotEmpty()) listOf(first) + tail else tail
+    }
+
     data class BuiltinVoice(
         val id: String,
         val displayName: String,
@@ -182,13 +219,32 @@ object NeuTtsEngine {
     fun decoderFile(homeDir: File): File = File(modelsDir(homeDir), DECODER_FILE)
     fun cliBinary(homeDir: File): File = File(homeDir, ".agents/models/bin/neutts")
 
+    @Volatile private var voicesExtractedFor: String = ""
+    @Volatile private var dataExtractedFor: String = ""
+
     /** Copies bundled `.mtv` voice files from `assets/neutts/voices/` into `~/.agents/models/neutts/voices/`. */
-    fun ensureBuiltinVoices(context: android.content.Context, homeDir: File): Int =
-        copyAssetDir(context, "neutts/voices", voicesDir(homeDir))
+    fun ensureBuiltinVoices(context: android.content.Context, homeDir: File): Int {
+        val dir = voicesDir(homeDir)
+        val key = dir.absolutePath
+        if (voicesExtractedFor == key && dir.isDirectory) return 0
+        val copied = copyAssetDir(context, "neutts/voices", dir)
+        if (dir.isDirectory && (dir.list()?.isNotEmpty() == true)) {
+            voicesExtractedFor = key
+        }
+        return copied
+    }
 
     /** Copies bundled `neutts-data/` text front-end files from APK assets if present. */
-    fun ensureDataAssets(context: android.content.Context, homeDir: File): Int =
-        copyAssetDir(context, "neutts-data", dataDir(homeDir))
+    fun ensureDataAssets(context: android.content.Context, homeDir: File): Int {
+        val dir = dataDir(homeDir)
+        val key = dir.absolutePath
+        if (dataExtractedFor == key && dir.isDirectory) return 0
+        val copied = copyAssetDir(context, "neutts-data", dir)
+        if (dir.isDirectory && (dir.list()?.isNotEmpty() == true)) {
+            dataExtractedFor = key
+        }
+        return copied
+    }
 
     private fun copyAssetDir(context: android.content.Context, assetDir: String, destDir: File): Int {
         val entries = runCatching { context.assets.list(assetDir) }.getOrNull() ?: return 0
