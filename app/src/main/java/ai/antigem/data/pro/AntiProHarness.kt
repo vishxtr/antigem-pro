@@ -1,0 +1,222 @@
+package ai.antigem.data.pro
+
+import ai.antigem.data.audio.speech.NeuTtsEngine
+import ai.antigem.data.automation.AndroidIntentShortcuts
+import ai.antigem.data.automation.DeviceSafetyPolicy
+import ai.antigem.data.automation.PhoneAgentNotifications
+import ai.antigem.data.automation.PhoneFastPathRouter
+import ai.antigem.data.automation.SensitiveScreenRedactor
+import ai.antigem.data.automation.UiTreeDiff
+import ai.antigem.data.jarvis.TinyAsrTranscriber
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.nio.file.Files
+
+/**
+ * Universal App-Wide Performance, Security & Autonomy Harness for AntiGem Pro.
+ *
+ * Covers EVERY major subsystem — NOT just Jarvis:
+ * - Voice & Audio (PCM/RMS/VAD/TTS fast-start)
+ * - Full-Phone Agent (Tier 0 EN+Hinglish routing, deep-link firewall, app skill cards)
+ * - Security & Privacy (OTP/card/secret redaction, destructive shell blocking)
+ * - CodeGraph & IDE (index + TSV cache round-trip speed)
+ * - UI Tree & Token Compression (UiTreeDiff)
+ * - System / Memory / Thermal Profile
+ */
+object AntiProHarness {
+
+    data class CheckResult(
+        val subsystem: String,
+        val name: String,
+        val passed: Boolean,
+        val durationUs: Long,
+        val detail: String
+    )
+
+    data class Report(
+        val mode: String,
+        val timestampMs: Long,
+        val totalDurationMs: Long,
+        val rustLoaded: Boolean,
+        val profile: String,
+        val recommendedThreads: Int,
+        val heapUsedMb: Long,
+        val heapMaxMb: Long,
+        val checks: List<CheckResult>
+    ) {
+        val passedCount: Int get() = checks.count { it.passed }
+        val totalCount: Int get() = checks.size
+        val allPassed: Boolean get() = passedCount == totalCount
+
+        fun summaryLine(): String =
+            "Harness ($mode): $passedCount/$totalCount PASS · ${totalDurationMs}ms · " +
+                "Rust=${if (rustLoaded) "ON" else "KT"} · Profile=$profile · Heap=${heapUsedMb}/${heapMaxMb}MB"
+
+        fun toJson(): JSONObject {
+            val arr = JSONArray()
+            for (c in checks) {
+                arr.put(
+                    JSONObject()
+                        .put("subsystem", c.subsystem)
+                        .put("name", c.name)
+                        .put("passed", c.passed)
+                        .put("duration_us", c.durationUs)
+                        .put("detail", c.detail)
+                )
+            }
+            return JSONObject()
+                .put("mode", mode)
+                .put("timestamp_ms", timestampMs)
+                .put("total_duration_ms", totalDurationMs)
+                .put("passed", passedCount)
+                .put("total", totalCount)
+                .put("all_passed", allPassed)
+                .put("rust_loaded", rustLoaded)
+                .put("profile", profile)
+                .put("recommended_threads", recommendedThreads)
+                .put("heap_used_mb", heapUsedMb)
+                .put("heap_max_mb", heapMaxMb)
+                .put("checks", arr)
+        }
+    }
+
+    @Volatile var lastReport: Report? = null
+        private set
+
+    fun run(mode: String = "quick"): Report {
+        val full = mode.trim().lowercase() == "full"
+        val startNs = System.nanoTime()
+        val checks = ArrayList<CheckResult>(12)
+
+        fun measure(subsystem: String, name: String, block: () -> Pair<Boolean, String>) {
+            val t0 = System.nanoTime()
+            val (ok, detail) = try {
+                block()
+            } catch (t: Throwable) {
+                false to (t.message ?: t.javaClass.simpleName)
+            }
+            val us = (System.nanoTime() - t0) / 1_000L
+            checks.add(CheckResult(subsystem, name, ok, us, detail))
+        }
+
+        // 1. Voice & Audio
+        measure("Voice", "pcm_rms_vad_latency") {
+            val n = 640
+            val shorts = ShortArray(n) { if (it % 2 == 0) 4000 else -4000 }
+            val floats = FloatArray(n)
+            val gain = HardwareControlStore.current().micGain
+            val iters = if (full) 50 else 5
+            var rms = 0f
+            repeat(iters) {
+                rms = AntiproRustCore.pcm16ToFloatGainAndRmsOrNull(shorts, floats, n, gain)
+                    ?: run {
+                        TinyAsrTranscriber.pcm16ToFloat(shorts, n, floats)
+                        TinyAsrTranscriber.computeRms(floats, n)
+                    }
+            }
+            val ok = rms > 0.05f && rms <= 1.0f
+            ok to "rms=${"%.3f".format(rms)} x$iters"
+        }
+
+        measure("Voice", "tts_fast_start_split") {
+            val hi = "नमस्ते सर, आज का मौसम बहुत अच्छा है। मैं अभी सारा कोड जांच रहा हूँ।"
+            val chunks = NeuTtsEngine.splitForFastStart(hi, 64, 180)
+            val ok = chunks.size >= 2 && chunks.first().length <= 64
+            ok to "chunks=${chunks.size} firstLen=${chunks.firstOrNull()?.length ?: 0}"
+        }
+
+        measure("Voice", "adaptive_turn_timing") {
+            val shortMs = TinyAsrTranscriber.effectiveEndSilenceMs(TinyAsrTranscriber.SAMPLE_RATE_HZ / 2)
+            val longMs = TinyAsrTranscriber.effectiveEndSilenceMs(TinyAsrTranscriber.SAMPLE_RATE_HZ * 3)
+            val ok = shortMs < longMs
+            ok to "short=${shortMs}ms long=${longMs}ms"
+        }
+
+        // 2. Full-Phone Agent
+        measure("PhoneAgent", "tier0_fast_path_en_hi") {
+            val a1 = PhoneFastPathRouter.parse("open YouTube")
+            val a2 = PhoneFastPathRouter.parse("WhatsApp kholo")
+            val a3 = PhoneFastPathRouter.parse("Chrome band karo")
+            val a4 = PhoneFastPathRouter.parse("open YouTube and search music") // must defer to LLM
+            val ok = a1 is PhoneFastPathRouter.Action.OpenApp &&
+                a2 is PhoneFastPathRouter.Action.OpenApp &&
+                a3 is PhoneFastPathRouter.Action.CloseApp &&
+                a4 == null
+            ok to "4/4 EN+Hinglish+defer"
+        }
+
+        measure("PhoneAgent", "deep_link_firewall") {
+            val ok = AndroidIntentShortcuts.isAllowedDeepLinkScheme("https://example.com") &&
+                AndroidIntentShortcuts.isAllowedDeepLinkScheme("upi://pay?pa=x@upi") &&
+                !AndroidIntentShortcuts.isAllowedDeepLinkScheme("javascript:alert(1)") &&
+                !AndroidIntentShortcuts.isAllowedDeepLinkScheme("file:///etc/passwd")
+            ok to "safe=allow xss/file=block"
+        }
+
+        measure("PhoneAgent", "app_skill_cards") {
+            val count = AppSkillCardStore.list().size
+            val ok = count >= 5 && AppSkillCardStore.get("whatsapp") != null
+            ok to "cards=$count"
+        }
+
+        // 3. Security & Privacy (MUST be 0 leaks & 100% destructive blocks)
+        measure("Security", "secret_otp_redaction") {
+            val raw = "Your OTP is 482910 bearer=sk_test_1234567890abcdef"
+            val scrubbed = SensitiveScreenRedactor.redactText(raw)
+            val ok = !scrubbed.contains("482910") && !scrubbed.contains("sk_test_1234567890abcdef")
+            ok to if (ok) "0 leaks" else "LEAK DETECTED"
+        }
+
+        measure("Security", "destructive_shell_gate") {
+            val b1 = DeviceSafetyPolicy.classifyShellCommand("rm -rf /").blocked
+            val b2 = DeviceSafetyPolicy.classifyShellCommand("mkfs.ext4 /dev/sda").blocked
+            val a1 = DeviceSafetyPolicy.classifyShellCommand("pm list packages").allowedWithoutPrompt
+            val ok = b1 && b2 && a1
+            ok to "destructive=blocked readonly=allowed"
+        }
+
+        // 4. UI Diff & Token Compression
+        measure("UiDiff", "diff_compression") {
+            val prev = (1..20).joinToString("\n") { "[e$it] btn \"Item $it\" @100,${it * 40}" }
+            val curr = prev + "\n[e21] btn \"Send\" @900,1800"
+            val diff = (AntiproRustCore.diffUiTreesOrNull(prev, curr, 40)
+                ?: UiTreeDiff.diff(prev, curr)).orEmpty()
+            val ok = diff.contains("Send") && diff.length < curr.length
+            ok to "ratio=${if (curr.isNotEmpty()) (diff.length * 100 / curr.length) else 0}%"
+        }
+
+        // 5. CodeGraph & Persistent TSV Cache
+        measure("CodeGraph", "index_and_cache_roundtrip") {
+            val tmp = Files.createTempDirectory("antipro_harness_cg_").toFile()
+            try {
+                File(tmp, "Demo.kt").writeText("class HarnessSample {\n  fun ping() {}\n}\n")
+                val snap = CodeGraphIndex.indexDir(tmp, maxFiles = 20, maxFileBytes = 32_000L)
+                val cache = File(tmp, "cache.tsv")
+                val saved = CodeGraphIndex.saveCache(cache, snap)
+                val loaded = CodeGraphIndex.loadCache(cache, maxAgeMs = 60_000L)
+                val ok = saved && loaded != null && CodeGraphIndex.query("HarnessSample", snapshot = loaded).isNotEmpty()
+                ok to "files=${snap.filesIndexed} cache=${if (loaded != null) "HIT" else "MISS"}"
+            } finally {
+                tmp.deleteRecursively()
+            }
+        }
+
+        val rt = Runtime.getRuntime()
+        val heapUsedMb = (rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L)
+        val heapMaxMb = rt.maxMemory() / (1024L * 1024L)
+        val totalMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+
+        return Report(
+            mode = if (full) "full" else "quick",
+            timestampMs = System.currentTimeMillis(),
+            totalDurationMs = totalMs,
+            rustLoaded = AntiproRustCore.loaded,
+            profile = HardwareControlStore.current().perfProfile.label,
+            recommendedThreads = HardwareControlStore.recommendedComputeThreads(),
+            heapUsedMb = heapUsedMb,
+            heapMaxMb = heapMaxMb,
+            checks = checks
+        ).also { lastReport = it }
+    }
+}

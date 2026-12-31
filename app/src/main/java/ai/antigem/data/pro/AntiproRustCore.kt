@@ -29,6 +29,7 @@ object AntiproRustCore {
     @JvmStatic private external fun nativeSplitFastStart(text: String, firstCap: Int, nextCap: Int): String
     @JvmStatic private external fun nativeIndexCodeDir(rootDir: String, maxFiles: Int, maxFileBytes: Long): String
     @JvmStatic private external fun nativePcm16ToFloatAndRms(src: ShortArray, dst: FloatArray, count: Int): Float
+    @JvmStatic private external fun nativePcm16ToFloatGainAndRms(src: ShortArray, dst: FloatArray, count: Int, gain: Float): Float
 
     fun version(): String =
         if (!loaded) "kotlin-fallback" else runCatching { nativeVersion() }.getOrDefault("kotlin-fallback")
@@ -98,6 +99,13 @@ object AntiproRustCore {
     fun pcm16ToFloatAndRmsOrNull(src: ShortArray, dst: FloatArray, count: Int): Float? {
         if (!loaded || count <= 0 || count > src.size || count > dst.size) return null
         return runCatching { nativePcm16ToFloatAndRms(src, dst, count) }.getOrNull()
+    }
+
+    /** Single-pass native PCM16 -> soft-clipped gain-boosted Float32 + RMS. */
+    fun pcm16ToFloatGainAndRmsOrNull(src: ShortArray, dst: FloatArray, count: Int, gain: Float): Float? {
+        if (!loaded || count <= 0 || count > src.size || count > dst.size) return null
+        val safeGain = if (gain.isFinite()) gain.coerceIn(0.5f, 4.0f) else 1.0f
+        return runCatching { nativePcm16ToFloatGainAndRms(src, dst, count, safeGain) }.getOrNull()
     }
 }
 

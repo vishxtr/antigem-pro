@@ -198,15 +198,18 @@ class FullDuplexBargeInMonitor(
                 return false
             }
 
+            val hw = ai.antigem.data.pro.HardwareControlStore.current()
+            val effThreshold = if (thresholdRms == DEFAULT_THRESHOLD_RMS) hw.bargeInThresholdRms else thresholdRms
+            val effBoostMult = if (echoBoostMultiplier == DEFAULT_ECHO_BOOST_MULTIPLIER) hw.echoBoostMultiplier else echoBoostMultiplier
             val baseThreshold = if (floorSamples >= 5) {
-                maxOf(thresholdRms, noiseFloorRms * noiseFloorMultiplier)
+                maxOf(effThreshold, noiseFloorRms * noiseFloorMultiplier)
             } else {
-                thresholdRms
+                effThreshold
             }
             val boostElapsed = elapsedMs - echoGuardMs
             val boostFactor = if (echoBoostMs > 0L && boostElapsed < echoBoostMs) {
                 val frac = 1.0 - (boostElapsed.toDouble() / echoBoostMs.toDouble())
-                1.0 + (echoBoostMultiplier - 1.0) * frac.coerceIn(0.0, 1.0)
+                1.0 + (effBoostMult - 1.0) * frac.coerceIn(0.0, 1.0)
             } else {
                 1.0
             }

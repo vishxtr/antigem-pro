@@ -58,12 +58,14 @@ class TinyAsrTranscriber(
         const val MAX_UTTERANCE_SAMPLES = SAMPLE_RATE_HZ * 25 // 25 s bounded RAM
 
         /** Adaptive end-of-turn silence: snappier for short commands (<1.2 s), patient for longer speech. */
-        fun effectiveEndSilenceMs(utteranceSamples: Int): Long =
-            if (utteranceSamples < SHORT_UTTERANCE_THRESHOLD_SAMPLES) {
-                SHORT_UTTERANCE_END_SILENCE_MS
+        fun effectiveEndSilenceMs(utteranceSamples: Int): Long {
+            val hw = ai.antigem.data.pro.HardwareControlStore.current()
+            return if (utteranceSamples < SHORT_UTTERANCE_THRESHOLD_SAMPLES) {
+                hw.shortTurnSilenceMs
             } else {
-                LONG_UTTERANCE_END_SILENCE_MS
+                hw.longTurnSilenceMs
             }
+        }
 
         /** Pure-Kotlin RMS helper for unit testing and adaptive VAD gating. */
         fun computeRms(samples: FloatArray, count: Int = samples.size): Float {
@@ -156,6 +158,7 @@ class TinyAsrTranscriber(
     @Volatile private var audioRecord: AudioRecord? = null
     @Volatile private var aec: AcousticEchoCanceler? = null
     @Volatile private var ns: NoiseSuppressor? = null
+    @Volatile private var agc: android.media.audiofx.AutomaticGainControl? = null
 
     private var onPartial: (String) -> Unit = {}
     private var onFinal: (String) -> Unit = {}
@@ -203,9 +206,10 @@ class TinyAsrTranscriber(
             return
         }
 
+        val hwStart = ai.antigem.data.pro.HardwareControlStore.current()
         val rec = runCatching {
             AudioRecord(
-                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                hwStart.audioSource.androidSource,
                 SAMPLE_RATE_HZ,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT,
@@ -221,12 +225,15 @@ class TinyAsrTranscriber(
 
         audioRecord = rec
         val sid = rec.audioSessionId
-        aec = runCatching {
-            if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(sid)?.apply { enabled = true } else null
-        }.getOrNull()
-        ns = runCatching {
-            if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(sid)?.apply { enabled = true } else null
-        }.getOrNull()
+        aec = if (hwStart.aecEnabled && AcousticEchoCanceler.isAvailable()) {
+            runCatching { AcousticEchoCanceler.create(sid)?.apply { enabled = true } }.getOrNull()
+        } else null
+        ns = if (hwStart.nsEnabled && NoiseSuppressor.isAvailable()) {
+            runCatching { NoiseSuppressor.create(sid)?.apply { enabled = true } }.getOrNull()
+        } else null
+        agc = if (hwStart.agcEnabled && android.media.audiofx.AutomaticGainControl.isAvailable()) {
+            runCatching { android.media.audiofx.AutomaticGainControl.create(sid)?.apply { enabled = true } }.getOrNull()
+        } else null
 
         val channel = Channel<FloatArray>(capacity = 2, onBufferOverflow = BufferOverflow.DROP_OLDEST)
         decodeChannel = channel
@@ -275,14 +282,19 @@ class TinyAsrTranscriber(
                     }
                     val n = rec.read(shortBuf, 0, CHUNK_SAMPLES)
                     if (n <= 0) continue
-                    val rms = ai.antigem.data.pro.AntiproRustCore.pcm16ToFloatAndRmsOrNull(shortBuf, floatBuf, n)
+                    val hw = ai.antigem.data.pro.HardwareControlStore.current()
+                    val rms = ai.antigem.data.pro.AntiproRustCore.pcm16ToFloatGainAndRmsOrNull(shortBuf, floatBuf, n, hw.micGain)
                         ?: run {
                             pcm16ToFloat(shortBuf, n, floatBuf)
+                            if (hw.micGain != 1.0f) {
+                                val g = hw.micGain.coerceIn(0.5f, 4.0f)
+                                for (i in 0 until n) floatBuf[i] = (floatBuf[i] * g).coerceIn(-1f, 1f)
+                            }
                             computeRms(floatBuf, n)
                         }
                     _amp.value = (rms * 4.5f).coerceIn(0.05f, 1.0f)
 
-                    val threshold = adaptiveThreshold(noiseFloor)
+                    val threshold = maxOf(hw.vadThreshold, adaptiveThreshold(noiseFloor))
                     if (rms >= threshold) {
                         if (!heardSpeech) {
                             utteranceLen = preRoll.drainInto(utterance, 0)
@@ -305,6 +317,7 @@ class TinyAsrTranscriber(
                         silenceMs += (n * 1000L) / SAMPLE_RATE_HZ
                     } else {
                         noiseFloor = updateNoiseFloor(noiseFloor, rms)
+                        ai.antigem.data.pro.HardwareControlStore.reportAmbientNoiseFloor(noiseFloor)
                         preRoll.push(floatBuf, n)
                     }
 
@@ -372,5 +385,7 @@ class TinyAsrTranscriber(
         aec = null
         runCatching { ns?.release() }.let { }
         ns = null
+        runCatching { agc?.release() }.let { }
+        agc = null
     }
 }

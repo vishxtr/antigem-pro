@@ -66,13 +66,14 @@ class AudioRouteController(context: Context) {
     fun attachEffects(audioSessionId: Int) {
         releaseEffects()
         if (audioSessionId <= 0) return
-        if (AcousticEchoCanceler.isAvailable()) {
+        val hw = ai.antigem.data.pro.HardwareControlStore.current()
+        if (hw.aecEnabled && AcousticEchoCanceler.isAvailable()) {
             aec = runCatching { AcousticEchoCanceler.create(audioSessionId)?.apply { enabled = true } }.getOrNull()
         }
-        if (NoiseSuppressor.isAvailable()) {
+        if (hw.nsEnabled && NoiseSuppressor.isAvailable()) {
             ns = runCatching { NoiseSuppressor.create(audioSessionId)?.apply { enabled = true } }.getOrNull()
         }
-        if (AutomaticGainControl.isAvailable()) {
+        if (hw.agcEnabled && AutomaticGainControl.isAvailable()) {
             agc = runCatching { AutomaticGainControl.create(audioSessionId)?.apply { enabled = true } }.getOrNull()
         }
     }

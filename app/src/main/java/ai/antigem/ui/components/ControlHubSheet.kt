@@ -1151,6 +1151,171 @@ fun ControlHubSheet(
                     }
 
                     item {
+                        val hwCfg by ai.antigem.data.pro.HardwareControlStore.config.collectAsState()
+                        val chipColors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    "Hardware & Mic Tuning",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        "Allow Jarvis to self-tune hardware",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Switch(
+                                        checked = hwCfg.selfTuneAllowed,
+                                        onCheckedChange = {
+                                            ai.antigem.data.pro.HardwareControlStore.setKey("self_tune_allowed", it.toString(), fromAgent = false)
+                                        }
+                                    )
+                                }
+                                Text(
+                                    "Mic Gain: ${"%.2f".format(hwCfg.micGain)}x · Noise floor: ${"%.4f".format(ai.antigem.data.pro.HardwareControlStore.ambientNoiseFloor())} · Profile: ${hwCfg.perfProfile.label}",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                androidx.compose.material3.Slider(
+                                    value = hwCfg.micGain,
+                                    onValueChange = {
+                                        ai.antigem.data.pro.HardwareControlStore.setKey("mic_gain", it.toString(), fromAgent = false)
+                                    },
+                                    valueRange = 0.5f..4.0f
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    androidx.compose.material3.FilterChip(
+                                        selected = hwCfg.agcEnabled,
+                                        onClick = { ai.antigem.data.pro.HardwareControlStore.setKey("agc_enabled", (!hwCfg.agcEnabled).toString()) },
+                                        label = { Text("AGC", fontSize = 10.sp) },
+                                        colors = chipColors
+                                    )
+                                    androidx.compose.material3.FilterChip(
+                                        selected = hwCfg.nsEnabled,
+                                        onClick = { ai.antigem.data.pro.HardwareControlStore.setKey("ns_enabled", (!hwCfg.nsEnabled).toString()) },
+                                        label = { Text("NS", fontSize = 10.sp) },
+                                        colors = chipColors
+                                    )
+                                    androidx.compose.material3.FilterChip(
+                                        selected = hwCfg.aecEnabled,
+                                        onClick = { ai.antigem.data.pro.HardwareControlStore.setKey("aec_enabled", (!hwCfg.aecEnabled).toString()) },
+                                        label = { Text("AEC", fontSize = 10.sp) },
+                                        colors = chipColors
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    ai.antigem.data.pro.HardwareControlStore.PerfProfile.entries.forEach { p ->
+                                        androidx.compose.material3.FilterChip(
+                                            selected = hwCfg.perfProfile == p,
+                                            onClick = { ai.antigem.data.pro.HardwareControlStore.applyProfile(p) },
+                                            label = { Text(p.label, fontSize = 10.sp, maxLines = 1) },
+                                            colors = chipColors
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    androidx.compose.material3.OutlinedButton(
+                                        onClick = {
+                                            val res = ai.antigem.data.pro.HardwareControlStore.autoCalibrate()
+                                            Toast.makeText(context, res.getOrElse { it.message ?: "Failed" }, Toast.LENGTH_SHORT).show()
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                                    ) { Text("Calibrate", fontSize = 11.sp, maxLines = 1) }
+                                    androidx.compose.material3.OutlinedButton(
+                                        onClick = {
+                                            ai.antigem.data.pro.HardwareControlStore.openWriteSettingsScreen(context)
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                                    ) { Text("Brightness Perm", fontSize = 10.sp, maxLines = 1) }
+                                    TextButton(
+                                        onClick = {
+                                            ai.antigem.data.pro.HardwareControlStore.resetDefaults()
+                                            Toast.makeText(context, "Hardware reset to defaults", Toast.LENGTH_SHORT).show()
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                                    ) { Text("Reset", fontSize = 11.sp, maxLines = 1) }
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        var harnessSummary by remember {
+                            mutableStateOf(ai.antigem.data.pro.AntiProHarness.lastReport?.summaryLine() ?: "Not run yet")
+                        }
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    "Universal App Harness (Voice · Agent · Security · IDE)",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    harnessSummary,
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            val r = ai.antigem.data.pro.AntiProHarness.run("quick")
+                                            harnessSummary = r.summaryLine()
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                    ) { Text("Quick Smoke", fontSize = 11.sp, maxLines = 1) }
+                                    androidx.compose.material3.OutlinedButton(
+                                        onClick = {
+                                            val r = ai.antigem.data.pro.AntiProHarness.run("full")
+                                            harnessSummary = r.summaryLine()
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                    ) { Text("Full Bench", fontSize = 11.sp, maxLines = 1) }
+                                }
+                            }
+                        }
+                    }
+
+                    item {
                         var benchText by remember { mutableStateOf<String?>(null) }
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)),

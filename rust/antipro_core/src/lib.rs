@@ -1745,22 +1745,52 @@ mod tests {
         let expected_rms = ((0.25f32 + 0.25f32) / 4.0f32).sqrt();
         assert!((rms - expected_rms).abs() < 1e-4);
     }
+
+    #[test]
+    fn pcm16_gain_boosts_quiet_and_soft_clips_loud() {
+        let quiet = [3277i16, -3277i16]; // ~0.1
+        let mut dst = [0.0f32; 2];
+        let rms_q = pcm16_to_float_gain_and_rms(&quiet, &mut dst, 2.0);
+        assert!(dst[0] > 0.18 && dst[0] < 0.22, "got {}", dst[0]);
+        assert!(rms_q > 0.18);
+
+        let loud = [32000i16, -32000i16];
+        let _ = pcm16_to_float_gain_and_rms(&loud, &mut dst, 4.0);
+        assert!(dst[0] <= 1.0 && dst[0] > 0.9, "got {}", dst[0]);
+        assert!(dst[1] >= -1.0 && dst[1] < -0.9, "got {}", dst[1]);
+    }
+}
+
+/// Converts signed 16-bit PCM shorts to normalized floats in `[-1.0, 1.0]` with optional
+/// gain (`0.5..=4.0`) and smooth `tanh` soft-clipping above ±0.85, returning RMS.
+pub fn pcm16_to_float_gain_and_rms(src: &[i16], dst: &mut [f32], gain: f32) -> f32 {
+    let n = src.len().min(dst.len());
+    if n == 0 {
+        return 0.0;
+    }
+    let g = if gain.is_finite() { gain.clamp(0.5, 4.0) } else { 1.0 };
+    let mut sum_sq = 0.0f64;
+    for i in 0..n {
+        let raw = (src[i] as f32 / 32768.0) * g;
+        let v = if raw.abs() <= 0.85 {
+            raw
+        } else {
+            // Smooth soft-knee compression into [-1.0, 1.0] so boosted voice doesn't hard-clip.
+            let sign = raw.signum();
+            let over = (raw.abs() - 0.85) / 0.15;
+            sign * (0.85 + 0.15 * over.tanh())
+        }
+        .clamp(-1.0, 1.0);
+        dst[i] = v;
+        sum_sq += (v as f64) * (v as f64);
+    }
+    (sum_sq / (n as f64)).sqrt() as f32
 }
 
 /// Converts signed 16-bit PCM shorts to normalized floats in `[-1.0, 1.0]` and returns RMS
 /// in a single cache-friendly pass.
 pub fn pcm16_to_float_and_rms(src: &[i16], dst: &mut [f32]) -> f32 {
-    let n = src.len().min(dst.len());
-    if n == 0 {
-        return 0.0;
-    }
-    let mut sum_sq = 0.0f64;
-    for i in 0..n {
-        let v = (src[i] as f32 / 32768.0).clamp(-1.0, 1.0);
-        dst[i] = v;
-        sum_sq += (v as f64) * (v as f64);
-    }
-    (sum_sq / (n as f64)).sqrt() as f32
+    pcm16_to_float_gain_and_rms(src, dst, 1.0)
 }
 
 #[no_mangle]
@@ -1770,6 +1800,20 @@ pub unsafe extern "C" fn Java_ai_antigem_data_pro_AntiproRustCore_nativePcm16ToF
     src_arr: *mut c_void,
     dst_arr: *mut c_void,
     count: c_int,
+) -> f32 {
+    Java_ai_antigem_data_pro_AntiproRustCore_nativePcm16ToFloatGainAndRms(
+        env, _class, src_arr, dst_arr, count, 1.0,
+    )
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_ai_antigem_data_pro_AntiproRustCore_nativePcm16ToFloatGainAndRms(
+    env: *mut JNIEnv,
+    _class: *mut c_void,
+    src_arr: *mut c_void,
+    dst_arr: *mut c_void,
+    count: c_int,
+    gain: f32,
 ) -> f32 {
     if env.is_null() || src_arr.is_null() || dst_arr.is_null() || count <= 0 {
         return 0.0;
@@ -1800,8 +1844,7 @@ pub unsafe extern "C" fn Java_ai_antigem_data_pro_AntiproRustCore_nativePcm16ToF
     let n = count as usize;
     let src_slice = std::slice::from_raw_parts(src_ptr, n);
     let dst_slice = std::slice::from_raw_parts_mut(dst_ptr, n);
-    let rms = pcm16_to_float_and_rms(src_slice, dst_slice);
-    // JNI_ABORT (2) for read-only src, 0 (commit & release) for dst
+    let rms = pcm16_to_float_gain_and_rms(src_slice, dst_slice, gain);
     rel_short_elems(env, src_arr, src_ptr, 2);
     rel_float_elems(env, dst_arr, dst_ptr, 0);
     rms

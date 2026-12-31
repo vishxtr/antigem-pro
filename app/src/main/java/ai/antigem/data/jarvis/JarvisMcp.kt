@@ -671,6 +671,37 @@ object JarvisMcp {
             "key" to prop("string", "Notification key from phone_notify_list")))
         put(tool("phone_macro_list",
             "List saved local UI automation macros for zero-LLM replay."))
+        // ---- hardware self-tuning & universal app-wide harness
+        put(tool("hw_get_controls",
+            "Inspect live mic gain, AGC/NS/AEC, audio source, VAD threshold, barge-in, turn silence, perf profile, ambient noise floor, and WRITE_SETTINGS status."))
+        put(tool("hw_set_control",
+            "Adjust a hardware/audio/profile setting (gated by self_tune_allowed lock). Supported keys: mic_gain (0.5-4.0), audio_source (COMM/RECOG/MIC), aec_enabled, ns_enabled, agc_enabled, vad_threshold, barge_in_threshold_rms, echo_boost_multiplier, short_turn_silence_ms, long_turn_silence_ms, perf_profile (TURBO/BALANCED/BATTERY), brightness (10-255).",
+            listOf("key", "value"),
+            "key" to prop("string", "Control key"),
+            "value" to prop("string", "New value")))
+        put(tool("hw_auto_calibrate_mic",
+            "Auto-calibrate mic gain and VAD threshold from the measured ambient room noise floor (gated by self_tune_allowed)."))
+        put(tool("hw_reset_defaults",
+            "Reset hardware/mic/VAD controls back to safe Moto G54 5G defaults."))
+        put(tool("harness_run",
+            "Run the Universal App-Wide Harness (Voice, PhoneAgent, Security, UiDiff, CodeGraph, Memory) and return structured pass/fail + latency scorecard.",
+            emptyList(),
+            "mode" to prop("string", "quick or full", listOf("quick", "full"))))
+        put(tool("phone_skill_list",
+            "List compact App Skill Cards (per-app deep links and navigation hints)."))
+        put(tool("phone_skill_get",
+            "Get an App Skill Card by id, title, or package name.",
+            listOf("app"),
+            "app" to prop("string", "App id, name, or package")))
+        put(tool("phone_skill_save",
+            "Save or update an App Skill Card so future phone-agent tasks remember the fastest path.",
+            listOf("id", "package_name", "tips"),
+            "id" to prop("string", "Short lowercase id, e.g. zomato"),
+            "package_name" to prop("string", "Android package name"),
+            "title" to prop("string", "Display name"),
+            "tips" to prop("string", "Concise navigation hint")))
+        put(tool("phone_vscreen_status",
+            "Check whether the background virtual display (VScreen / Shizuku) is ready for non-intrusive off-screen tasks."))
         // ---- permissions
         put(tool("jarvis_list_permissions",
             "Requests waiting for approval in the chats Jarvis can reach (the Jarvis chat, tasks, chats it drives, and the chat on screen), with the exact action and a risk level.",
@@ -1429,6 +1460,104 @@ object JarvisMcp {
                         )
                     }
                     json(JSONObject().put("count", arr.length()).put("macros", arr))
+                }
+                "hw_get_controls" -> {
+                    val hw = ai.antigem.data.pro.HardwareControlStore.current()
+                    json(
+                        JSONObject()
+                            .put("mic_gain", hw.micGain.toDouble())
+                            .put("auto_gain_adaptive", hw.autoGainAdaptive)
+                            .put("audio_source", hw.audioSource.name)
+                            .put("aec_enabled", hw.aecEnabled)
+                            .put("ns_enabled", hw.nsEnabled)
+                            .put("agc_enabled", hw.agcEnabled)
+                            .put("vad_threshold", hw.vadThreshold.toDouble())
+                            .put("barge_in_threshold_rms", hw.bargeInThresholdRms)
+                            .put("echo_boost_multiplier", hw.echoBoostMultiplier)
+                            .put("short_turn_silence_ms", hw.shortTurnSilenceMs)
+                            .put("long_turn_silence_ms", hw.longTurnSilenceMs)
+                            .put("self_tune_allowed", hw.selfTuneAllowed)
+                            .put("perf_profile", hw.perfProfile.label)
+                            .put("ambient_noise_floor", ai.antigem.data.pro.HardwareControlStore.ambientNoiseFloor().toDouble())
+                            .put("write_settings_granted", ai.antigem.data.pro.HardwareControlStore.canWriteSystemSettings(context))
+                            .put("last_tinyasr_decode_ms", ai.antigem.data.pro.TinyAsrJni.lastDecodeMs.value)
+                    )
+                }
+                "hw_set_control" -> {
+                    val key = args.optString("key").trim()
+                    val value = args.optString("value").trim()
+                    if (key.isEmpty()) return error("Missing 'key' parameter.")
+                    if (key.equals("brightness", ignoreCase = true)) {
+                        if (!ai.antigem.data.pro.HardwareControlStore.current().selfTuneAllowed) {
+                            return error("Jarvis self-tuning is locked by the user.")
+                        }
+                        val lvl = value.toIntOrNull() ?: return error("Expected integer 10..255 for brightness.")
+                        ai.antigem.data.pro.HardwareControlStore.setScreenBrightness(context, lvl)
+                            .fold(onSuccess = { text(it) }, onFailure = { error(it.message ?: "Failed to set brightness.") })
+                    } else {
+                        ai.antigem.data.pro.HardwareControlStore.setKey(key, value, fromAgent = true)
+                            .fold(onSuccess = { text(it) }, onFailure = { error(it.message ?: "Failed to update control.") })
+                    }
+                }
+                "hw_auto_calibrate_mic" -> {
+                    ai.antigem.data.pro.HardwareControlStore.autoCalibrate(fromAgent = true)
+                        .fold(onSuccess = { text(it) }, onFailure = { error(it.message ?: "Calibration failed.") })
+                }
+                "hw_reset_defaults" -> {
+                    if (!ai.antigem.data.pro.HardwareControlStore.current().selfTuneAllowed) {
+                        return error("Jarvis self-tuning is locked by the user.")
+                    }
+                    ai.antigem.data.pro.HardwareControlStore.resetDefaults()
+                    text("Hardware controls reset to Moto G54 5G defaults.")
+                }
+                "harness_run" -> {
+                    val mode = args.optString("mode", "quick")
+                    val report = ai.antigem.data.pro.AntiProHarness.run(mode)
+                    json(report.toJson())
+                }
+                "phone_skill_list" -> {
+                    val arr = org.json.JSONArray()
+                    ai.antigem.data.pro.AppSkillCardStore.list().forEach { c ->
+                        arr.put(
+                            JSONObject()
+                                .put("id", c.id)
+                                .put("package_name", c.packageName)
+                                .put("title", c.title)
+                                .put("tips", c.tips)
+                        )
+                    }
+                    json(JSONObject().put("count", arr.length()).put("skills", arr))
+                }
+                "phone_skill_get" -> {
+                    val q = args.optString("app").trim()
+                    val card = ai.antigem.data.pro.AppSkillCardStore.get(q)
+                        ?: return error("No App Skill Card found for '$q'.")
+                    json(
+                        JSONObject()
+                            .put("id", card.id)
+                            .put("package_name", card.packageName)
+                            .put("title", card.title)
+                            .put("deep_links", org.json.JSONArray(card.deepLinks))
+                            .put("tips", card.tips)
+                    )
+                }
+                "phone_skill_save" -> {
+                    val id = args.optString("id").trim()
+                    val pkg = args.optString("package_name").trim()
+                    val title = args.optString("title").trim().ifEmpty { id }
+                    val tips = args.optString("tips").trim()
+                    if (id.isEmpty() || tips.isEmpty()) return error("Missing 'id' or 'tips'.")
+                    val saved = ai.antigem.data.pro.AppSkillCardStore.save(id, pkg, title, tips)
+                    text("Saved App Skill Card '${saved.title}' (${saved.id}).")
+                }
+                "phone_vscreen_status" -> {
+                    val notReady = ai.antigem.data.adb.ShizukuShell.notReadyMessage()
+                    json(
+                        JSONObject()
+                            .put("shizuku_ready", notReady == null)
+                            .put("vscreen_available", notReady == null)
+                            .put("note", notReady ?: "VScreen ready via Shizuku background virtual display.")
+                    )
                 }
                 else -> error("Unknown tool $name")
             }

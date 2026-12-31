@@ -177,10 +177,12 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
         ai.antigem.data.pro.ProviderVault.init(this)
         ai.antigem.data.pro.LocalhostAuth.init(this)
         ai.antigem.data.pro.ProHindiLabels.init(this)
+        ai.antigem.data.pro.HardwareControlStore.init(this)
         ai.antigem.data.voice.FullDuplexBargeInMonitor.init(this)
         ai.antigem.data.ipc.UnixIpcServer.start(this)
         // Defer non-critical disk reads off cold-start main thread for faster TTID
         Thread({
+            runCatching { ai.antigem.data.pro.AppSkillCardStore.init(proHome) }
             runCatching { ai.antigem.data.ipc.ProEventBus.init(proHome) }
             runCatching { ai.antigem.data.pro.SwarmBoard.init(proHome) }
             runCatching { ai.antigem.data.pro.TurnCheckpointStore.init(proHome) }
