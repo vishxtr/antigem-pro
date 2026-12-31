@@ -1065,6 +1065,12 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onOrientationChange = { chatViewModel.setFloatingSwitcherOrientation(it) }
                                 )
+                                // On-demand Linux desktop (DISPLAY=:0) draggable live mini preview window
+                                ai.antigem.ui.components.DesktopMiniPreviewOverlay(
+                                    modifier = Modifier
+                                        .align(androidx.compose.ui.Alignment.TopEnd)
+                                        .padding(top = 64.dp, end = 12.dp)
+                                )
                                 // The overview pill: a second pill that only opens the page overview (Settings → Appearance)
                                 if (bottomNavigation.showPills && mode != null && overviewPillEnabled) {
                                     val overviewPillScope = rememberCoroutineScope()

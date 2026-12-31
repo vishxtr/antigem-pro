@@ -64,6 +64,7 @@ object UnixIpcServer {
                     ai.antigem.data.pro.BloodBrowserMcpHelper.ensureDefaultMcpConfig(home)
                     ai.antigem.data.pro.WebSearchMcpHelper.ensureInstalled(home, sockFile.absolutePath)
                     ai.antigem.data.pro.ProMcpBundleHelper.ensureInstalled(home)
+                    ai.antigem.data.pro.DesktopMcpHelper.ensureInstalled(home, sockFile.absolutePath)
                 }
 
                 while (running.get()) {
@@ -514,6 +515,31 @@ object UnixIpcServer {
                         req.optString("arg")
                     )
                     JSONObject().put("ok", ok).put("result", msg)
+                }
+
+                "desktop_preview_update" -> {
+                    ai.antigem.data.pro.DesktopPreviewState.update(
+                        active = req.optBoolean("active", true),
+                        lastAction = req.optString("last_action", "gui_action"),
+                        framePath = req.optString("frame_path").takeIf { it.isNotBlank() },
+                        elementCount = if (req.has("element_count")) req.optInt("element_count") else null,
+                        display = req.optString("display").takeIf { it.isNotBlank() },
+                        autoShow = req.optBoolean("auto_show", true)
+                    )
+                    JSONObject().put("ok", true)
+                }
+
+                "desktop_preview_state" -> {
+                    val s = ai.antigem.data.pro.DesktopPreviewState.state.value
+                    JSONObject()
+                        .put("ok", true)
+                        .put("active", s.active)
+                        .put("visible", s.visible)
+                        .put("live_enabled", s.liveEnabled)
+                        .put("display", s.display)
+                        .put("last_action", s.lastAction)
+                        .put("frame_path", s.lastFramePath)
+                        .put("element_count", s.elementCount)
                 }
 
                 else -> JSONObject().put("ok", false).put("error", "Unknown cmd: $cmd")

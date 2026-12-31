@@ -1500,6 +1500,47 @@ fun ControlHubSheet(
                     }
 
                     item {
+                        val previewSnap by ai.antigem.data.pro.DesktopPreviewState.state.collectAsState()
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    "Desktop Mini Preview (Termux:X11 · ${previewSnap.display})",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    if (previewSnap.active) "Active · ${previewSnap.lastAction} · ${previewSnap.elementCount} AT-SPI2 nodes"
+                                    else "CLI mode default · Opens automatically on GUI tasks",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    androidx.compose.material3.OutlinedButton(
+                                        onClick = { ai.antigem.data.pro.DesktopPreviewState.setVisible(!previewSnap.visible) },
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                                    ) { Text(if (previewSnap.visible) "Hide Mini" else "Show Mini", fontSize = 11.sp, maxLines = 1) }
+                                    Button(
+                                        onClick = { runCatching { ai.antigem.data.x11.X11DesktopManager.open(context) } },
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                                    ) { Text("Open X11", fontSize = 11.sp, maxLines = 1) }
+                                }
+                            }
+                        }
+                    }
+
+                    item {
                         var benchText by remember { mutableStateOf<String?>(null) }
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)),
