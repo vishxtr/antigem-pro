@@ -275,8 +275,11 @@ class TinyAsrTranscriber(
                     }
                     val n = rec.read(shortBuf, 0, CHUNK_SAMPLES)
                     if (n <= 0) continue
-                    pcm16ToFloat(shortBuf, n, floatBuf)
-                    val rms = computeRms(floatBuf, n)
+                    val rms = ai.antigem.data.pro.AntiproRustCore.pcm16ToFloatAndRmsOrNull(shortBuf, floatBuf, n)
+                        ?: run {
+                            pcm16ToFloat(shortBuf, n, floatBuf)
+                            computeRms(floatBuf, n)
+                        }
                     _amp.value = (rms * 4.5f).coerceIn(0.05f, 1.0f)
 
                     val threshold = adaptiveThreshold(noiseFloor)

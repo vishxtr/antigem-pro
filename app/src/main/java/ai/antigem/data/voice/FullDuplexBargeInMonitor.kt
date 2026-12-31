@@ -166,7 +166,9 @@ class FullDuplexBargeInMonitor(
         private val thresholdRms: Double = DEFAULT_THRESHOLD_RMS,
         private val requiredSpeechFrames: Int = DEFAULT_REQUIRED_FRAMES,
         private val echoGuardMs: Long = DEFAULT_ECHO_GUARD_MS,
-        private val noiseFloorMultiplier: Double = DEFAULT_NOISE_MULTIPLIER
+        private val noiseFloorMultiplier: Double = DEFAULT_NOISE_MULTIPLIER,
+        private val echoBoostMs: Long = DEFAULT_ECHO_BOOST_MS,
+        private val echoBoostMultiplier: Double = DEFAULT_ECHO_BOOST_MULTIPLIER
     ) {
         private var startedAtMs: Long = 0L
         private var consecutiveLoud: Int = 0
@@ -190,16 +192,25 @@ class FullDuplexBargeInMonitor(
          */
         fun onFrame(rms: Double, nowMs: Long, zcr: Double? = null): Boolean {
             if (triggered) return false
-            if ((nowMs - startedAtMs).coerceAtLeast(0L) < echoGuardMs) {
+            val elapsedMs = (nowMs - startedAtMs).coerceAtLeast(0L)
+            if (elapsedMs < echoGuardMs) {
                 consecutiveLoud = 0
                 return false
             }
 
-            val dynamicThreshold = if (floorSamples >= 5) {
+            val baseThreshold = if (floorSamples >= 5) {
                 maxOf(thresholdRms, noiseFloorRms * noiseFloorMultiplier)
             } else {
                 thresholdRms
             }
+            val boostElapsed = elapsedMs - echoGuardMs
+            val boostFactor = if (echoBoostMs > 0L && boostElapsed < echoBoostMs) {
+                val frac = 1.0 - (boostElapsed.toDouble() / echoBoostMs.toDouble())
+                1.0 + (echoBoostMultiplier - 1.0) * frac.coerceIn(0.0, 1.0)
+            } else {
+                1.0
+            }
+            val dynamicThreshold = baseThreshold * boostFactor
 
             val speechBandOk = zcr == null || zcr in MIN_SPEECH_ZCR..MAX_SPEECH_ZCR
             val isSpeech = rms >= dynamicThreshold && speechBandOk
@@ -265,6 +276,8 @@ class FullDuplexBargeInMonitor(
         const val DEFAULT_THRESHOLD_RMS = 1150.0
         const val DEFAULT_REQUIRED_FRAMES = 7 // 7 * 20 ms = 140 ms sustained speech
         const val DEFAULT_ECHO_GUARD_MS = 350L
+        const val DEFAULT_ECHO_BOOST_MS = 1_200L
+        const val DEFAULT_ECHO_BOOST_MULTIPLIER = 1.30
         const val DEFAULT_NOISE_MULTIPLIER = 2.6
         const val MIN_SPEECH_ZCR = 0.02
         const val MAX_SPEECH_ZCR = 0.38

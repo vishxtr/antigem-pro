@@ -129,12 +129,16 @@ object JarvisVoice {
         stopPulse()
     }
 
-    private fun clean(text: String): String = text
-        .replace(Regex("```[\\s\\S]*?```"), " code omitted ")
-        .replace(Regex("[*_`#>]+"), "")
-        .replace(Regex("https?://\\S+"), " link ")
-        .replace(Regex("\\s+"), " ")
-        .trim()
+    private fun clean(text: String): String =
+        ai.antigem.data.pro.AntiproRustCore.cleanSpeechTextOrNull(text)
+            ?.replace(Regex("\\s+"), " ")
+            ?.trim()
+            ?: text
+                .replace(Regex("```[\\s\\S]*?```"), " code omitted ")
+                .replace(Regex("[*_`#>]+"), "")
+                .replace(Regex("https?://\\S+"), " link ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
 
     private fun startPulse() {
         if (pulse?.isActive == true) return
@@ -236,7 +240,12 @@ object JarvisVoice {
                     online = false
                 }
             }
-            speakAndroid(chunk)
+            val androidPieces = NeuTtsEngine.splitForFastStart(chunk)
+            if (androidPieces.isEmpty()) {
+                speakAndroid(chunk)
+            } else {
+                for (sub in androidPieces) speakAndroid(sub)
+            }
         }
     }
 

@@ -99,7 +99,7 @@ object CodeGraphIndex {
     }
 
     private fun extractSymbols(file: File, relPath: String, out: MutableMap<String, MutableList<SymbolHit>>) {
-        runCatching {
+        try {
             var lineNo = 0
             file.forEachLine(Charsets.UTF_8) { line ->
                 lineNo++
@@ -115,7 +115,62 @@ object CodeGraphIndex {
                     break
                 }
             }
+        } catch (_: Exception) {
+            // Skip unreadable or binary files safely.
         }
+    }
+
+    /** Persists a [Snapshot] to [cacheFile] as compact TSV so project reopen skips full rescanning. */
+    fun saveCache(cacheFile: File, snapshot: Snapshot? = latest): Boolean {
+        val snap = snapshot ?: return false
+        return runCatching {
+            cacheFile.parentFile?.mkdirs()
+            val sb = StringBuilder(4096)
+            sb.append("META\t").append(snap.rootPath.replace('\t', ' '))
+                .append('\t').append(snap.filesIndexed)
+                .append('\t').append(snap.builtAtMs).append('\n')
+            for ((_, hits) in snap.symbols) {
+                for (h in hits) {
+                    sb.append(h.symbol).append('\t')
+                        .append(h.kind).append('\t')
+                        .append(h.file.replace('\t', ' ')).append('\t')
+                        .append(h.line).append('\n')
+                }
+            }
+            cacheFile.writeText(sb.toString(), Charsets.UTF_8)
+            true
+        }.getOrDefault(false)
+    }
+
+    /** Loads a previously saved [Snapshot] if it exists and is newer than [maxAgeMs]. */
+    fun loadCache(cacheFile: File, maxAgeMs: Long = 3_600_000L, nowMs: Long = System.currentTimeMillis()): Snapshot? {
+        if (!cacheFile.isFile) return null
+        return runCatching {
+            val out = LinkedHashMap<String, MutableList<SymbolHit>>()
+            var rootPath = ""
+            var filesIndexed = 0
+            var builtAtMs = 0L
+            cacheFile.forEachLine(Charsets.UTF_8) { line ->
+                if (line.isEmpty()) return@forEachLine
+                val parts = line.split('\t')
+                if (line.startsWith("META\t") && parts.size >= 4) {
+                    rootPath = parts[1]
+                    filesIndexed = parts[2].toIntOrNull() ?: 0
+                    builtAtMs = parts[3].toLongOrNull() ?: 0L
+                } else if (parts.size >= 4) {
+                    val name = parts[0]
+                    val kind = parts[1]
+                    val rel = parts[2]
+                    val lineNo = parts[3].toIntOrNull() ?: return@forEachLine
+                    val key = name.lowercase()
+                    val list = out.getOrPut(key) { ArrayList(2) }
+                    if (list.size < 16) list.add(SymbolHit(name, kind, rel, lineNo))
+                }
+            }
+            if (rootPath.isEmpty() || builtAtMs <= 0L) return null
+            if (maxAgeMs > 0L && (nowMs - builtAtMs) > maxAgeMs) return null
+            Snapshot(rootPath, filesIndexed, out, builtAtMs).also { latest = it }
+        }.getOrNull()
     }
 
     /** Queries the latest indexed graph (case-insensitive exact first, then prefix/substring). */

@@ -28,6 +28,7 @@ object AntiproRustCore {
     @JvmStatic private external fun nativeComputePcmRmsZcr(samples: ShortArray, count: Int): Long
     @JvmStatic private external fun nativeSplitFastStart(text: String, firstCap: Int, nextCap: Int): String
     @JvmStatic private external fun nativeIndexCodeDir(rootDir: String, maxFiles: Int, maxFileBytes: Long): String
+    @JvmStatic private external fun nativePcm16ToFloatAndRms(src: ShortArray, dst: FloatArray, count: Int): Float
 
     fun version(): String =
         if (!loaded) "kotlin-fallback" else runCatching { nativeVersion() }.getOrDefault("kotlin-fallback")
@@ -91,6 +92,12 @@ object AntiproRustCore {
     fun indexCodeDirOrNull(rootDir: String, maxFiles: Int = 500, maxFileBytes: Long = 256_000L): String? {
         if (!loaded) return null
         return runCatching { nativeIndexCodeDir(rootDir, maxFiles, maxFileBytes) }.getOrNull()
+    }
+
+    /** Single-pass native PCM16 -> normalized Float32 + RMS (avoids two Kotlin loops per 40 ms frame). */
+    fun pcm16ToFloatAndRmsOrNull(src: ShortArray, dst: FloatArray, count: Int): Float? {
+        if (!loaded || count <= 0 || count > src.size || count > dst.size) return null
+        return runCatching { nativePcm16ToFloatAndRms(src, dst, count) }.getOrNull()
     }
 }
 

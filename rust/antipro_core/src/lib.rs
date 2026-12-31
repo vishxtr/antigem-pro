@@ -1074,10 +1074,69 @@ pub fn clean_speech_text(raw: &str) -> String {
                 push_space(&mut line_buf, &mut last_space);
                 continue;
             }
+            // Expand common spoken operators/arrows for natural TTS pronunciation
+            if rest.starts_with("->") || rest.starts_with("→") {
+                push_space(&mut line_buf, &mut last_space);
+                line_buf.push_str("to");
+                last_space = false;
+                push_space(&mut line_buf, &mut last_space);
+                i += if rest.starts_with("->") { 2 } else { '→'.len_utf8() };
+                continue;
+            }
+            if rest.starts_with("=>") {
+                push_space(&mut line_buf, &mut last_space);
+                line_buf.push_str("gives");
+                last_space = false;
+                push_space(&mut line_buf, &mut last_space);
+                i += 2;
+                continue;
+            }
+            if rest.starts_with("!=") {
+                push_space(&mut line_buf, &mut last_space);
+                line_buf.push_str("not equal");
+                last_space = false;
+                push_space(&mut line_buf, &mut last_space);
+                i += 2;
+                continue;
+            }
+            if rest.starts_with(">=") {
+                push_space(&mut line_buf, &mut last_space);
+                line_buf.push_str("greater or equal");
+                last_space = false;
+                push_space(&mut line_buf, &mut last_space);
+                i += 2;
+                continue;
+            }
+            if rest.starts_with("<=") {
+                push_space(&mut line_buf, &mut last_space);
+                line_buf.push_str("less or equal");
+                last_space = false;
+                push_space(&mut line_buf, &mut last_space);
+                i += 2;
+                continue;
+            }
             let ch = rest.chars().next().unwrap();
             let ch_len = ch.len_utf8();
             match ch {
                 '*' | '`' | '~' => {}
+                '₹' => {
+                    push_space(&mut line_buf, &mut last_space);
+                    line_buf.push_str("rupees");
+                    last_space = false;
+                    push_space(&mut line_buf, &mut last_space);
+                }
+                '%' => {
+                    push_space(&mut line_buf, &mut last_space);
+                    line_buf.push_str("percent");
+                    last_space = false;
+                    push_space(&mut line_buf, &mut last_space);
+                }
+                '&' => {
+                    push_space(&mut line_buf, &mut last_space);
+                    line_buf.push_str("and");
+                    last_space = false;
+                    push_space(&mut line_buf, &mut last_space);
+                }
                 '|' => {
                     line_buf.push(',');
                     last_space = false;
@@ -1666,5 +1725,85 @@ mod tests {
         assert!(tsv.contains("boot\tfn\tsrc/App.kt\t2"));
         assert!(!tsv.contains("ShouldSkip"));
     }
+
+    #[test]
+    fn expands_spoken_symbols_in_clean_speech_text() {
+        let s = "Price ₹500 -> 20% off & speed >= 2x != 0";
+        let out = clean_speech_text(s);
+        assert!(out.contains("rupees 500"), "got: {out}");
+        assert!(out.contains("to 20 percent"), "got: {out}");
+        assert!(out.contains("and speed greater or equal 2x not equal 0"), "got: {out}");
+    }
+
+    #[test]
+    fn pcm16_to_float_and_rms_matches_expected() {
+        let src = [0i16, 16384i16, -16384i16, 0i16];
+        let mut dst = [0.0f32; 4];
+        let rms = pcm16_to_float_and_rms(&src, &mut dst);
+        assert!((dst[1] - 0.5).abs() < 1e-4);
+        assert!((dst[2] + 0.5).abs() < 1e-4);
+        let expected_rms = ((0.25f32 + 0.25f32) / 4.0f32).sqrt();
+        assert!((rms - expected_rms).abs() < 1e-4);
+    }
+}
+
+/// Converts signed 16-bit PCM shorts to normalized floats in `[-1.0, 1.0]` and returns RMS
+/// in a single cache-friendly pass.
+pub fn pcm16_to_float_and_rms(src: &[i16], dst: &mut [f32]) -> f32 {
+    let n = src.len().min(dst.len());
+    if n == 0 {
+        return 0.0;
+    }
+    let mut sum_sq = 0.0f64;
+    for i in 0..n {
+        let v = (src[i] as f32 / 32768.0).clamp(-1.0, 1.0);
+        dst[i] = v;
+        sum_sq += (v as f64) * (v as f64);
+    }
+    (sum_sq / (n as f64)).sqrt() as f32
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_ai_antigem_data_pro_AntiproRustCore_nativePcm16ToFloatAndRms(
+    env: *mut JNIEnv,
+    _class: *mut c_void,
+    src_arr: *mut c_void,
+    dst_arr: *mut c_void,
+    count: c_int,
+) -> f32 {
+    if env.is_null() || src_arr.is_null() || dst_arr.is_null() || count <= 0 {
+        return 0.0;
+    }
+    let funcs = (*env).functions;
+    if funcs.is_null() {
+        return 0.0;
+    }
+    let fn_ptr = funcs as *const *const c_void;
+    let get_short_elems: extern "C" fn(*mut JNIEnv, *mut c_void, *mut u8) -> *mut i16 =
+        std::mem::transmute(*fn_ptr.add(186));
+    let rel_short_elems: extern "C" fn(*mut JNIEnv, *mut c_void, *mut i16, c_int) =
+        std::mem::transmute(*fn_ptr.add(194));
+    let get_float_elems: extern "C" fn(*mut JNIEnv, *mut c_void, *mut u8) -> *mut f32 =
+        std::mem::transmute(*fn_ptr.add(189));
+    let rel_float_elems: extern "C" fn(*mut JNIEnv, *mut c_void, *mut f32, c_int) =
+        std::mem::transmute(*fn_ptr.add(197));
+
+    let src_ptr = get_short_elems(env, src_arr, std::ptr::null_mut());
+    if src_ptr.is_null() {
+        return 0.0;
+    }
+    let dst_ptr = get_float_elems(env, dst_arr, std::ptr::null_mut());
+    if dst_ptr.is_null() {
+        rel_short_elems(env, src_arr, src_ptr, 2);
+        return 0.0;
+    }
+    let n = count as usize;
+    let src_slice = std::slice::from_raw_parts(src_ptr, n);
+    let dst_slice = std::slice::from_raw_parts_mut(dst_ptr, n);
+    let rms = pcm16_to_float_and_rms(src_slice, dst_slice);
+    // JNI_ABORT (2) for read-only src, 0 (commit & release) for dst
+    rel_short_elems(env, src_arr, src_ptr, 2);
+    rel_float_elems(env, dst_arr, dst_ptr, 0);
+    rms
 }
 
