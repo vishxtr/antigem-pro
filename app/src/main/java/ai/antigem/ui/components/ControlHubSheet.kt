@@ -1189,16 +1189,67 @@ fun ControlHubSheet(
                                     )
                                 }
                                 Text(
-                                    "Mic Gain: ${"%.2f".format(hwCfg.micGain)}x · Noise floor: ${"%.4f".format(ai.antigem.data.pro.HardwareControlStore.ambientNoiseFloor())} · Profile: ${hwCfg.perfProfile.label}",
+                                    "Mic Gain: ${"%.2f".format(hwCfg.micGain)}x · Noise floor: ${"%.4f".format(ai.antigem.data.pro.HardwareControlStore.ambientNoiseFloor())} · Decode: ${ai.antigem.data.pro.TinyAsrJni.lastDecodeMs.collectAsState().value.let { if (it > 0) "${it}ms" else "—" }}",
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                Text(
+                                    "Voice Pipeline Preset",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    ai.antigem.data.pro.HardwareControlStore.VoicePipelinePreset.entries.forEach { preset ->
+                                        androidx.compose.material3.FilterChip(
+                                            selected = hwCfg.voicePreset == preset,
+                                            onClick = { ai.antigem.data.pro.HardwareControlStore.applyVoicePreset(preset) },
+                                            label = { Text(preset.label, fontSize = 9.sp, maxLines = 1) },
+                                            colors = chipColors,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    "Mic Source & DSP",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    ai.antigem.data.pro.HardwareControlStore.AudioSourceMode.entries.forEach { src ->
+                                        androidx.compose.material3.FilterChip(
+                                            selected = hwCfg.audioSource == src,
+                                            onClick = { ai.antigem.data.pro.HardwareControlStore.setKey("audio_source", src.name) },
+                                            label = { Text(src.label, fontSize = 10.sp, maxLines = 1) },
+                                            colors = chipColors
+                                        )
+                                    }
+                                }
                                 androidx.compose.material3.Slider(
                                     value = hwCfg.micGain,
                                     onValueChange = {
                                         ai.antigem.data.pro.HardwareControlStore.setKey("mic_gain", it.toString(), fromAgent = false)
                                     },
                                     valueRange = 0.5f..4.0f
+                                )
+                                Text(
+                                    "Short Turn Silence: ${hwCfg.shortTurnSilenceMs}ms",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                androidx.compose.material3.Slider(
+                                    value = hwCfg.shortTurnSilenceMs.toFloat(),
+                                    onValueChange = {
+                                        ai.antigem.data.pro.HardwareControlStore.setKey("short_turn_silence_ms", it.toLong().toString(), fromAgent = false)
+                                    },
+                                    valueRange = 240f..1200f
                                 )
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -1236,10 +1287,19 @@ fun ControlHubSheet(
                                         )
                                     }
                                 }
+                                var showJarvisHud by remember { mutableStateOf(false) }
+                                if (showJarvisHud) {
+                                    JarvisHudSheet(onDismiss = { showJarvisHud = false })
+                                }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
+                                    Button(
+                                        onClick = { showJarvisHud = true },
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                                    ) { Text("Jarvis HUD", fontSize = 11.sp, maxLines = 1) }
                                     androidx.compose.material3.OutlinedButton(
                                         onClick = {
                                             val res = ai.antigem.data.pro.HardwareControlStore.autoCalibrate()
@@ -1254,7 +1314,7 @@ fun ControlHubSheet(
                                         },
                                         modifier = Modifier.weight(1f),
                                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
-                                    ) { Text("Brightness Perm", fontSize = 10.sp, maxLines = 1) }
+                                    ) { Text("Brightness", fontSize = 10.sp, maxLines = 1) }
                                     TextButton(
                                         onClick = {
                                             ai.antigem.data.pro.HardwareControlStore.resetDefaults()
@@ -1268,6 +1328,8 @@ fun ControlHubSheet(
                     }
 
                     item {
+                        val harnessClip = androidx.compose.ui.platform.LocalClipboardManager.current
+                        var lastBaselineMs by remember { mutableStateOf<Long?>(null) }
                         var harnessSummary by remember {
                             mutableStateOf(ai.antigem.data.pro.AntiProHarness.lastReport?.summaryLine() ?: "Not run yet")
                         }
@@ -1292,24 +1354,35 @@ fun ControlHubSheet(
                                 )
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Button(
                                         onClick = {
                                             val r = ai.antigem.data.pro.AntiProHarness.run("quick")
-                                            harnessSummary = r.summaryLine()
+                                            harnessSummary = r.summaryLine(lastBaselineMs)
+                                            lastBaselineMs = r.totalDurationMs
                                         },
                                         modifier = Modifier.weight(1f),
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                                     ) { Text("Quick Smoke", fontSize = 11.sp, maxLines = 1) }
                                     androidx.compose.material3.OutlinedButton(
                                         onClick = {
                                             val r = ai.antigem.data.pro.AntiProHarness.run("full")
-                                            harnessSummary = r.summaryLine()
+                                            harnessSummary = r.summaryLine(lastBaselineMs)
+                                            lastBaselineMs = r.totalDurationMs
                                         },
                                         modifier = Modifier.weight(1f),
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                                     ) { Text("Full Bench", fontSize = 11.sp, maxLines = 1) }
+                                    TextButton(
+                                        onClick = {
+                                            val json = ai.antigem.data.pro.AntiProHarness.lastReport?.toJsonString()
+                                                ?: ai.antigem.data.pro.AntiProHarness.run("quick").toJsonString()
+                                            harnessClip.setText(androidx.compose.ui.text.AnnotatedString(json))
+                                            Toast.makeText(context, "Harness JSON copied", Toast.LENGTH_SHORT).show()
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                                    ) { Text("JSON", fontSize = 11.sp, maxLines = 1) }
                                 }
                             }
                         }

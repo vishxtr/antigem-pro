@@ -46,6 +46,22 @@ object HardwareControlStore {
         }
     }
 
+    enum class VoicePipelinePreset(val label: String) {
+        LIVE_DUPLEX("Live Duplex"),
+        QUIET_ROOM("Quiet Room"),
+        NOISY_STREET("Noisy Street"),
+        STUDIO_ACCURACY("Studio");
+
+        companion object {
+            fun fromName(name: String?): VoicePipelinePreset = when (name?.trim()?.uppercase()?.replace(' ', '_')) {
+                "QUIET_ROOM", "QUIET", "WHISPER" -> QUIET_ROOM
+                "NOISY_STREET", "NOISY", "OUTDOOR", "TRAFFIC" -> NOISY_STREET
+                "STUDIO_ACCURACY", "STUDIO", "DICTATION", "ACCURATE" -> STUDIO_ACCURACY
+                else -> LIVE_DUPLEX
+            }
+        }
+    }
+
     data class Config(
         val micGain: Float = 1.0f,
         val autoGainAdaptive: Boolean = true,
@@ -59,7 +75,8 @@ object HardwareControlStore {
         val shortTurnSilenceMs: Long = 420L,
         val longTurnSilenceMs: Long = 620L,
         val selfTuneAllowed: Boolean = true,
-        val perfProfile: PerfProfile = PerfProfile.BALANCED
+        val perfProfile: PerfProfile = PerfProfile.BALANCED,
+        val voicePreset: VoicePipelinePreset = VoicePipelinePreset.LIVE_DUPLEX
     )
 
     private const val PREFS = "antipro_hardware_controls"
@@ -85,7 +102,8 @@ object HardwareControlStore {
             shortTurnSilenceMs = prefs.getLong("short_turn_ms", 420L).coerceIn(240L, 1200L),
             longTurnSilenceMs = prefs.getLong("long_turn_ms", 620L).coerceIn(360L, 2000L),
             selfTuneAllowed = prefs.getBoolean("self_tune_allowed", true),
-            perfProfile = PerfProfile.fromName(prefs.getString("perf_profile", "BALANCED"))
+            perfProfile = PerfProfile.fromName(prefs.getString("perf_profile", "BALANCED")),
+            voicePreset = VoicePipelinePreset.fromName(prefs.getString("voice_preset", "LIVE_DUPLEX"))
         )
     }
 
@@ -121,6 +139,7 @@ object HardwareControlStore {
             ?.putLong("long_turn_ms", clamped.longTurnSilenceMs)
             ?.putBoolean("self_tune_allowed", clamped.selfTuneAllowed)
             ?.putString("perf_profile", clamped.perfProfile.name)
+            ?.putString("voice_preset", clamped.voicePreset.name)
             ?.apply()
     }
 
@@ -166,10 +185,75 @@ object HardwareControlStore {
                 c.copy(selfTuneAllowed = parseBool(value))
             }
             "perf_profile", "profile" -> return applyProfile(PerfProfile.fromName(value), fromAgent)
+            "voice_preset", "preset" -> return applyVoicePreset(VoicePipelinePreset.fromName(value), fromAgent)
             else -> return Result.failure(IllegalArgumentException("Unknown hardware control '$key'."))
         }
         commit(updated)
         return Result.success("Set $k = $value")
+    }
+
+    /** Applies a best-in-class tuned voice pipeline preset (source, gain, DSP FX, VAD, turn timing, barge-in). */
+    fun applyVoicePreset(preset: VoicePipelinePreset, fromAgent: Boolean = false): Result<String> {
+        val c = _config.value
+        if (fromAgent && !c.selfTuneAllowed) {
+            return Result.failure(SecurityException("Jarvis self-tuning is locked by the user."))
+        }
+        val next = when (preset) {
+            VoicePipelinePreset.LIVE_DUPLEX -> c.copy(
+                voicePreset = preset,
+                audioSource = AudioSourceMode.RECOG,
+                micGain = 1.35f,
+                aecEnabled = true,
+                nsEnabled = true,
+                agcEnabled = true,
+                vadThreshold = 0.012f,
+                bargeInThresholdRms = 1050.0,
+                echoBoostMultiplier = 1.35,
+                shortTurnSilenceMs = 340L,
+                longTurnSilenceMs = 520L
+            )
+            VoicePipelinePreset.QUIET_ROOM -> c.copy(
+                voicePreset = preset,
+                audioSource = AudioSourceMode.RECOG,
+                micGain = 2.10f,
+                aecEnabled = true,
+                nsEnabled = true,
+                agcEnabled = true,
+                vadThreshold = 0.009f,
+                bargeInThresholdRms = 900.0,
+                echoBoostMultiplier = 1.25,
+                shortTurnSilenceMs = 380L,
+                longTurnSilenceMs = 580L
+            )
+            VoicePipelinePreset.NOISY_STREET -> c.copy(
+                voicePreset = preset,
+                audioSource = AudioSourceMode.COMM,
+                micGain = 0.90f,
+                aecEnabled = true,
+                nsEnabled = true,
+                agcEnabled = true,
+                vadThreshold = 0.024f,
+                bargeInThresholdRms = 1550.0,
+                echoBoostMultiplier = 1.50,
+                shortTurnSilenceMs = 460L,
+                longTurnSilenceMs = 680L
+            )
+            VoicePipelinePreset.STUDIO_ACCURACY -> c.copy(
+                voicePreset = preset,
+                audioSource = AudioSourceMode.RECOG,
+                micGain = 1.20f,
+                aecEnabled = true,
+                nsEnabled = true,
+                agcEnabled = false,
+                vadThreshold = 0.012f,
+                bargeInThresholdRms = 1350.0,
+                echoBoostMultiplier = 1.35,
+                shortTurnSilenceMs = 560L,
+                longTurnSilenceMs = 900L
+            )
+        }
+        commit(next)
+        return Result.success("Voice preset set to ${preset.label}.")
     }
 
     /** Applies an app-wide performance profile tuned for Dimensity 7020 / Moto G54 5G. */

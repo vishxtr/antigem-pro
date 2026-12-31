@@ -49,9 +49,45 @@ object AntiProHarness {
         val totalCount: Int get() = checks.size
         val allPassed: Boolean get() = passedCount == totalCount
 
-        fun summaryLine(): String =
-            "Harness ($mode): $passedCount/$totalCount PASS · ${totalDurationMs}ms · " +
+        fun summaryLine(baselineMs: Long? = null): String {
+            val delta = if (baselineMs != null && baselineMs > 0L) {
+                val d = totalDurationMs - baselineMs
+                if (d <= 0L) " (${d}ms faster)" else " (+${d}ms)"
+            } else ""
+            return "Harness ($mode): $passedCount/$totalCount PASS · ${totalDurationMs}ms$delta · " +
                 "Rust=${if (rustLoaded) "ON" else "KT"} · Profile=$profile · Heap=${heapUsedMb}/${heapMaxMb}MB"
+        }
+
+        /** Pure-Kotlin JSON serializer (works on both Android and JVM unit tests). */
+        fun toJsonString(): String {
+            fun esc(s: String) = s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
+            val sb = StringBuilder(1024)
+            sb.append('{')
+                .append("\"mode\":\"").append(esc(mode)).append("\",")
+                .append("\"timestamp_ms\":").append(timestampMs).append(',')
+                .append("\"total_duration_ms\":").append(totalDurationMs).append(',')
+                .append("\"passed\":").append(passedCount).append(',')
+                .append("\"total\":").append(totalCount).append(',')
+                .append("\"all_passed\":").append(allPassed).append(',')
+                .append("\"rust_loaded\":").append(rustLoaded).append(',')
+                .append("\"profile\":\"").append(esc(profile)).append("\",")
+                .append("\"recommended_threads\":").append(recommendedThreads).append(',')
+                .append("\"heap_used_mb\":").append(heapUsedMb).append(',')
+                .append("\"heap_max_mb\":").append(heapMaxMb).append(',')
+                .append("\"checks\":[")
+            checks.forEachIndexed { idx, c ->
+                if (idx > 0) sb.append(',')
+                sb.append('{')
+                    .append("\"subsystem\":\"").append(esc(c.subsystem)).append("\",")
+                    .append("\"name\":\"").append(esc(c.name)).append("\",")
+                    .append("\"passed\":").append(c.passed).append(',')
+                    .append("\"duration_us\":").append(c.durationUs).append(',')
+                    .append("\"detail\":\"").append(esc(c.detail)).append('\"')
+                    .append('}')
+            }
+            sb.append("]}")
+            return sb.toString()
+        }
 
         fun toJson(): JSONObject {
             val arr = JSONArray()

@@ -702,6 +702,16 @@ object JarvisMcp {
             "tips" to prop("string", "Concise navigation hint")))
         put(tool("phone_vscreen_status",
             "Check whether the background virtual display (VScreen / Shizuku) is ready for non-intrusive off-screen tasks."))
+        put(tool("voice_pipeline_preset",
+            "Apply a tuned voice pipeline preset (LIVE_DUPLEX, QUIET_ROOM, NOISY_STREET, STUDIO_ACCURACY).",
+            listOf("preset"),
+            "preset" to prop("string", "Preset name", listOf("LIVE_DUPLEX", "QUIET_ROOM", "NOISY_STREET", "STUDIO_ACCURACY"))))
+        put(tool("phone_verify_step",
+            "Verify an Accessibility UI-tree transition after an action (zero screenshots) and return retry/continue/escalate hint.",
+            listOf("before", "after"),
+            "before" to prop("string", "Previous UI tree text"),
+            "after" to prop("string", "Current UI tree text"),
+            "expected" to prop("string", "Optional expected substring")))
         // ---- permissions
         put(tool("jarvis_list_permissions",
             "Requests waiting for approval in the chats Jarvis can reach (the Jarvis chat, tasks, chats it drives, and the chat on screen), with the exact action and a risk level.",
@@ -1557,6 +1567,25 @@ object JarvisMcp {
                             .put("shizuku_ready", notReady == null)
                             .put("vscreen_available", notReady == null)
                             .put("note", notReady ?: "VScreen ready via Shizuku background virtual display.")
+                    )
+                }
+                "voice_pipeline_preset" -> {
+                    val presetName = args.optString("preset").trim()
+                    val preset = ai.antigem.data.pro.HardwareControlStore.VoicePipelinePreset.fromName(presetName)
+                    ai.antigem.data.pro.HardwareControlStore.applyVoicePreset(preset, fromAgent = true)
+                        .fold(onSuccess = { text(it) }, onFailure = { error(it.message ?: "Failed to set voice preset.") })
+                }
+                "phone_verify_step" -> {
+                    val before = args.optString("before")
+                    val after = args.optString("after")
+                    val expected = args.optString("expected")
+                    val v = ai.antigem.data.pro.AutonomousGoalLoop.evaluateTransition(before, after, expected)
+                    json(
+                        JSONObject()
+                            .put("status", v.status.name)
+                            .put("changed_ratio_percent", v.changedRatioPercent)
+                            .put("next_action_hint", v.nextActionHint)
+                            .put("diff_summary", v.diffSummary)
                     )
                 }
                 else -> error("Unknown tool $name")
