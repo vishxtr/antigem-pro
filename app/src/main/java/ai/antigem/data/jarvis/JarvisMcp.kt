@@ -626,6 +626,51 @@ object JarvisMcp {
             "Run a live on-device benchmark comparing Rust libantipro_core.so vs pure Kotlin across UI diff, log digest, and sensitive redaction.",
             emptyList(),
             "iterations" to prop("integer", "Number of iterations (default 100, max 1000)")))
+        // ---- full-phone agent (Tier 0-4, zero screenshot by default)
+        put(tool("phone_agent_status",
+            "One-call readiness snapshot for full-phone control: Accessibility, Shizuku, Notification Listener, saved macros, and available shortcuts."))
+        put(tool("phone_app_open",
+            "Open any installed app by name or package name directly via Android Intent (0 screenshots, ~30 ms).",
+            listOf("app"),
+            "app" to prop("string", "App label or package name, e.g. YouTube or com.whatsapp")))
+        put(tool("phone_app_close",
+            "Force-stop an app by name or package name via Shizuku (0 UI tapping).",
+            listOf("app"),
+            "app" to prop("string", "App label or package name")))
+        put(tool("phone_app_list",
+            "List installed launchable apps on the device (optional substring filter).",
+            emptyList(),
+            "query" to prop("string", "Optional filter substring"),
+            "limit" to prop("integer", "Max apps to return (default 40)")))
+        put(tool("phone_shortcut_open",
+            "Jump straight to a system/account/sync/hotspot/vpn/privacy/battery/etc. screen (0 UI-tree tokens).",
+            listOf("shortcut"),
+            "shortcut" to prop("string", "Shortcut name (e.g. wifi, bluetooth, accounts, sync, hotspot, vpn, battery, dnd, location, privacy, security, notification_access)")))
+        put(tool("phone_deep_link",
+            "Open a safe deep link (https, http, tel, mailto, geo, sms, upi, whatsapp, market).",
+            listOf("uri"),
+            "uri" to prop("string", "URI to open")))
+        put(tool("phone_shell_exec",
+            "Run a privileged Shizuku shell command gated by DeviceSafetyPolicy (blocks destructive commands; risky commands require confirm=true).",
+            listOf("command"),
+            "command" to prop("string", "Shell command to run via Shizuku"),
+            "confirm" to prop("boolean", "Must be true for risky commands (e.g. uninstall, clear data, rm)")))
+        put(tool("phone_notify_list",
+            "Read recent notifications (OTPs, PINs, cards, and banking content are scrubbed/blocked locally).",
+            emptyList(),
+            "app" to prop("string", "Optional package substring filter"),
+            "limit" to prop("integer", "Max notifications (default 15)")))
+        put(tool("phone_notify_reply",
+            "Send a direct inline reply to a notification that supports RemoteInput.",
+            listOf("key", "message"),
+            "key" to prop("string", "Notification key from phone_notify_list"),
+            "message" to prop("string", "Reply text")))
+        put(tool("phone_notify_dismiss",
+            "Dismiss a notification by key.",
+            listOf("key"),
+            "key" to prop("string", "Notification key from phone_notify_list")))
+        put(tool("phone_macro_list",
+            "List saved local UI automation macros for zero-LLM replay."))
         // ---- permissions
         put(tool("jarvis_list_permissions",
             "Requests waiting for approval in the chats Jarvis can reach (the Jarvis chat, tasks, chats it drives, and the chat on screen), with the exact action and a risk level.",
@@ -1272,6 +1317,119 @@ object JarvisMcp {
                     JarvisPreferences.memory.set(next.take(4000))
                     text("Saved.")
                 }
+                "phone_agent_status" -> {
+                    val shizukuReady = ai.antigem.data.adb.ShizukuShell.notReadyMessage() == null
+                    val out = JSONObject()
+                        .put("accessibility_connected", ai.antigem.data.automation.AutomationAccessibilityService.instance != null)
+                        .put("shizuku_ready", shizukuReady)
+                        .put("shizuku_note", ai.antigem.data.adb.ShizukuShell.notReadyMessage() ?: "ready")
+                        .put("notification_access_enabled", ai.antigem.data.automation.PhoneAgentNotifications.isAccessEnabled(context))
+                        .put("notification_listener_connected", ai.antigem.data.automation.PhoneAgentNotifications.isConnected())
+                        .put("saved_macros", ai.antigem.data.automation.UiMacroStore.list().size)
+                        .put("shortcuts", org.json.JSONArray(ai.antigem.data.automation.AndroidIntentShortcuts.supported))
+                    json(out)
+                }
+                "phone_app_open" -> {
+                    val appQuery = args.optString("app").trim()
+                    if (appQuery.isEmpty()) return error("Missing 'app' parameter.")
+                    ai.antigem.data.automation.AndroidIntentShortcuts.openApp(context, appQuery)
+                        .fold(onSuccess = { text(it) }, onFailure = { error(it.message ?: "Failed to open app.") })
+                }
+                "phone_app_close" -> {
+                    val appQuery = args.optString("app").trim()
+                    if (appQuery.isEmpty()) return error("Missing 'app' parameter.")
+                    ai.antigem.data.automation.PhoneFastPathRouter.execute(
+                        context,
+                        ai.antigem.data.automation.PhoneFastPathRouter.Action.CloseApp(appQuery)
+                    ).fold(onSuccess = { text(it) }, onFailure = { error(it.message ?: "Failed to close app.") })
+                }
+                "phone_app_list" -> {
+                    val q = args.optString("query").trim().lowercase()
+                    val cap = args.optInt("limit", 40).coerceIn(1, 200)
+                    val apps = ai.antigem.data.automation.AndroidIntentShortcuts.listLaunchableApps(context)
+                        .filter { q.isEmpty() || it.first.lowercase().contains(q) || it.second.lowercase().contains(q) }
+                        .take(cap)
+                    val arr = org.json.JSONArray()
+                    apps.forEach { (label, pkg) -> arr.put(JSONObject().put("name", label).put("package", pkg)) }
+                    json(JSONObject().put("count", arr.length()).put("apps", arr))
+                }
+                "phone_shortcut_open" -> {
+                    val shortcut = args.optString("shortcut").trim()
+                    ai.antigem.data.automation.AndroidIntentShortcuts.launch(context, shortcut)
+                        .fold(onSuccess = { text(it) }, onFailure = { error(it.message ?: "Failed to open shortcut.") })
+                }
+                "phone_deep_link" -> {
+                    val uri = args.optString("uri").trim()
+                    ai.antigem.data.automation.AndroidIntentShortcuts.openDeepLink(context, uri)
+                        .fold(onSuccess = { text(it) }, onFailure = { error(it.message ?: "Failed to open deep link.") })
+                }
+                "phone_shell_exec" -> {
+                    val cmd = args.optString("command").trim()
+                    if (cmd.isEmpty()) return error("Missing 'command' parameter.")
+                    val confirm = args.optBoolean("confirm", false)
+                    val verdict = ai.antigem.data.automation.DeviceSafetyPolicy.classifyShellCommand(cmd)
+                    if (verdict.blocked) {
+                        return error("Blocked by DeviceSafetyPolicy: ${verdict.reason}")
+                    }
+                    if (!verdict.allowedWithoutPrompt && !confirm) {
+                        return error("State-changing command (${verdict.reason}) requires confirmation (re-call with confirm=true after asking the user).")
+                    }
+                    val notReady = ai.antigem.data.adb.ShizukuShell.notReadyMessage()
+                    if (notReady != null) return error("Shizuku not ready: $notReady")
+                    val proc = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        ai.antigem.data.adb.ShizukuShell.start(cmd)
+                    }
+                    val rawOut = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val txt = proc.output.bufferedReader().use { it.readText() }
+                        val code = proc.waitFor()
+                        "exit=$code\n${txt.take(6000)}"
+                    }
+                    val safeOut = ai.antigem.data.automation.SensitiveScreenRedactor.redactText(rawOut)
+                    text(safeOut)
+                }
+                "phone_notify_list" -> {
+                    val enabled = ai.antigem.data.automation.PhoneAgentNotifications.isAccessEnabled(context)
+                    val filter = args.optString("app").trim()
+                    val cap = args.optInt("limit", 15).coerceIn(1, 40)
+                    val list = ai.antigem.data.automation.PhoneAgentNotifications.recent(cap, filter)
+                    val arr = org.json.JSONArray()
+                    list.forEach { n ->
+                        arr.put(
+                            JSONObject()
+                                .put("key", n.key)
+                                .put("package", n.packageName)
+                                .put("title", n.title)
+                                .put("text", n.text)
+                                .put("posted_at_ms", n.postedAtMs)
+                                .put("can_reply", n.canReply)
+                        )
+                    }
+                    json(JSONObject().put("access_enabled", enabled).put("count", arr.length()).put("notifications", arr))
+                }
+                "phone_notify_reply" -> {
+                    val key = args.optString("key").trim()
+                    val msg = args.optString("message").trim()
+                    ai.antigem.data.automation.PhoneAgentNotifications.reply(context, key, msg)
+                        .fold(onSuccess = { text(it) }, onFailure = { error(it.message ?: "Reply failed.") })
+                }
+                "phone_notify_dismiss" -> {
+                    val key = args.optString("key").trim()
+                    ai.antigem.data.automation.PhoneAgentNotifications.dismiss(key)
+                        .fold(onSuccess = { text(it) }, onFailure = { error(it.message ?: "Dismiss failed.") })
+                }
+                "phone_macro_list" -> {
+                    val arr = org.json.JSONArray()
+                    ai.antigem.data.automation.UiMacroStore.list().forEach { m ->
+                        arr.put(
+                            JSONObject()
+                                .put("name", m.name)
+                                .put("description", m.description)
+                                .put("package_hint", m.packageHint)
+                                .put("runs", m.runCount)
+                        )
+                    }
+                    json(JSONObject().put("count", arr.length()).put("macros", arr))
+                }
                 else -> error("Unknown tool $name")
             }
         } catch (e: Exception) {
@@ -1293,6 +1451,17 @@ object JarvisMcp {
         "jarvis_task_reply" -> "Updating the task"
         "jarvis_task_answer" -> "Answering the task"
         "jarvis_task_stop" -> "Stopping the task"
+        "phone_agent_status" -> "Checking phone agent status"
+        "phone_app_open" -> "Opening ${args.optString("app").take(24)}"
+        "phone_app_close" -> "Closing ${args.optString("app").take(24)}"
+        "phone_app_list" -> "Listing installed apps"
+        "phone_shortcut_open" -> "Opening ${args.optString("shortcut").take(24)}"
+        "phone_deep_link" -> "Opening link"
+        "phone_shell_exec" -> "Running phone command"
+        "phone_notify_list" -> "Reading notifications"
+        "phone_notify_reply" -> "Replying to notification"
+        "phone_notify_dismiss" -> "Dismissing notification"
+        "phone_macro_list" -> "Checking saved macros"
         "jarvis_task_open" -> "Opening the task"
         "jarvis_task_close" -> "Closing the task"
         "jarvis_mission_set" -> "Planning the mission"

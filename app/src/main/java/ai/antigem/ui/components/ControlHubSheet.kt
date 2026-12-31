@@ -1078,6 +1078,79 @@ fun ControlHubSheet(
                     }
 
                     item {
+                        var agentRefresh by remember { mutableIntStateOf(0) }
+                        val notifEnabled = remember(agentRefresh) {
+                            ai.antigem.data.automation.PhoneAgentNotifications.isAccessEnabled(context)
+                        }
+                        val shizukuReady = remember(agentRefresh) {
+                            ai.antigem.data.adb.ShizukuShell.notReadyMessage() == null
+                        }
+                        val a11yReady = remember(agentRefresh) {
+                            ai.antigem.data.automation.AutomationAccessibilityService.instance != null
+                        }
+                        val macroCount = remember(agentRefresh) {
+                            ai.antigem.data.automation.UiMacroStore.list().size
+                        }
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    "Full-Phone Agent (Zero-Screenshot Fast Path)",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    "Accessibility: ${if (a11yReady) "ON" else "OFF"} · " +
+                                        "Shizuku: ${if (shizukuReady) "READY" else "OFF"} · " +
+                                        "Notifications: ${if (notifEnabled) "ON" else "OFF"} · " +
+                                        "Macros: $macroCount",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    androidx.compose.material3.OutlinedButton(
+                                        onClick = {
+                                            ai.antigem.data.automation.AndroidIntentShortcuts.launch(context, "notification_access")
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            if (notifEnabled) "Notif Access ✓" else "Notif Access",
+                                            fontSize = 11.sp,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    androidx.compose.material3.OutlinedButton(
+                                        onClick = {
+                                            ai.antigem.data.automation.AndroidIntentShortcuts.launch(context, "accounts")
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Text("Accounts", fontSize = 11.sp, maxLines = 1)
+                                    }
+                                    TextButton(
+                                        onClick = { agentRefresh++ },
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                                    ) {
+                                        Text("Refresh", fontSize = 11.sp, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item {
                         var benchText by remember { mutableStateOf<String?>(null) }
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)),

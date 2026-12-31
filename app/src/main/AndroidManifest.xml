@@ -375,6 +375,17 @@
                 android:resource="@xml/automation_accessibility_service" />
         </service>
 
+        <!-- Phone Agent notification listener (local OTP/sensitive redaction before storage) -->
+        <service
+            android:name="ai.antigem.data.automation.PhoneAgentNotifications"
+            android:label="AntiGem Pro Phone Agent"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <!-- Jarvis hands-free mode: keeps the microphone available while it listens for the wake phrase -->
         <service
             android:name="ai.antigem.data.jarvis.JarvisService"

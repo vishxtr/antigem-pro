@@ -1371,7 +1371,13 @@ object JarvisController {
                 newSession(carry = true)
                 speakOut(L.jarvis.controller.freshStartWhatsNext)
             }
-            else -> return false
+            else -> {
+                val fastAction = ai.antigem.data.automation.PhoneFastPathRouter.parse(text) ?: return false
+                val msg = ai.antigem.data.automation.PhoneFastPathRouter.execute(app, fastAction)
+                    .getOrElse { it.message ?: "Could not complete that action." }
+                speakOut(msg)
+                return true
+            }
         }
         return true
     }

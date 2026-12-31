@@ -17,7 +17,7 @@ object DeviceSafetyPolicy {
     }
 
     private val destructiveShellPatterns = listOf(
-        Regex("""\brm\s+-[a-zA-Z]*r[a-zA-Z]*f?\s+(/|/system|/data|/sdcard|/storage)\b"""),
+        Regex("""\brm\s+-[a-zA-Z]*r[a-zA-Z]*f?\s+(/|/system|/data|/sdcard|/storage)(?=\s|$|/)"""),
         Regex("""\bmkfs(\.[a-z0-9]+)?\b"""),
         Regex("""\bdd\s+.*\bof=/dev/"""),
         Regex("""\brecovery\b.*--wipe_data"""),
