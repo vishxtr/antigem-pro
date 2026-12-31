@@ -46,21 +46,43 @@ object CodeGraphIndex {
         var fileCount = 0
 
         if (rootDir.isDirectory) {
-            val rootPath = rootDir.canonicalPath.trimEnd(File.separatorChar) + File.separator
-            val stack = ArrayDeque<File>()
-            stack.add(rootDir)
-            while (stack.isNotEmpty() && fileCount < safeMaxFiles) {
-                val dir = stack.removeLast()
-                val children = dir.listFiles() ?: continue
-                for (child in children) {
-                    if (child.isDirectory) {
-                        if (child.name !in SKIP_DIRS) stack.add(child)
-                    } else if (child.isFile && child.extension.lowercase() in SUPPORTED_EXT) {
-                        if (child.length() > maxFileBytes || child.length() == 0L) continue
-                        val rel = child.canonicalPath.removePrefix(rootPath)
-                        extractSymbols(child, rel, out)
-                        fileCount++
-                        if (fileCount >= safeMaxFiles) break
+            val nativeTsv = AntiproRustCore.indexCodeDirOrNull(rootDir.absolutePath, safeMaxFiles, maxFileBytes)
+            if (nativeTsv != null) {
+                for (line in nativeTsv.lineSequence()) {
+                    if (line.isEmpty()) continue
+                    if (line.startsWith("FILES\t")) {
+                        fileCount = line.substring(6).toIntOrNull() ?: fileCount
+                        continue
+                    }
+                    val parts = line.split('\t')
+                    if (parts.size < 4) continue
+                    val name = parts[0]
+                    val kind = parts[1]
+                    val rel = parts[2]
+                    val lineNo = parts[3].toIntOrNull() ?: continue
+                    val key = name.lowercase()
+                    val list = out.getOrPut(key) { ArrayList(2) }
+                    if (list.size < 16) {
+                        list.add(SymbolHit(symbol = name, kind = kind, file = rel, line = lineNo))
+                    }
+                }
+            } else {
+                val rootPath = rootDir.canonicalPath.trimEnd(File.separatorChar) + File.separator
+                val stack = ArrayDeque<File>()
+                stack.add(rootDir)
+                while (stack.isNotEmpty() && fileCount < safeMaxFiles) {
+                    val dir = stack.removeLast()
+                    val children = dir.listFiles() ?: continue
+                    for (child in children) {
+                        if (child.isDirectory) {
+                            if (child.name !in SKIP_DIRS) stack.add(child)
+                        } else if (child.isFile && child.extension.lowercase() in SUPPORTED_EXT) {
+                            if (child.length() > maxFileBytes || child.length() == 0L) continue
+                            val rel = child.canonicalPath.removePrefix(rootPath)
+                            extractSymbols(child, rel, out)
+                            fileCount++
+                            if (fileCount >= safeMaxFiles) break
+                        }
                     }
                 }
             }

@@ -126,6 +126,7 @@ object NeuTtsEngine {
         if (clean.isEmpty()) return emptyList()
         val firstCap = firstChunkChars.coerceAtLeast(24)
         val nextCap = nextChunkChars.coerceAtLeast(64)
+        ai.antigem.data.pro.AntiproRustCore.splitFastStartOrNull(clean, firstCap, nextCap)?.let { return it }
         if (clean.length <= firstCap) return listOf(clean)
 
         var firstEnd = minOf(firstCap, clean.length)

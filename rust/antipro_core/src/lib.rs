@@ -1199,6 +1199,283 @@ pub unsafe extern "C" fn Java_ai_antigem_data_pro_AntiproRustCore_nativeComputeP
     ((hi << 32) | lo) as i64
 }
 
+/// Finds the largest valid UTF-8 char boundary <= `idx`.
+fn floor_char_boundary(s: &str, mut idx: usize) -> usize {
+    if idx >= s.len() {
+        return s.len();
+    }
+    while idx > 0 && !s.is_char_boundary(idx) {
+        idx -= 1;
+    }
+    idx
+}
+
+/// Splits text into a short first chunk (`<= first_cap` chars) for instant TTS start,
+/// followed by balanced chunks (`<= next_cap` chars). Safe on UTF-8 / Devanagari / emoji.
+pub fn split_fast_start_chunks(text: &str, first_cap: usize, next_cap: usize) -> Vec<String> {
+    let clean = text.trim();
+    if clean.is_empty() {
+        return Vec::new();
+    }
+    let fcap = first_cap.max(24);
+    let ncap = next_cap.max(64);
+    let total_chars = clean.chars().count();
+    if total_chars <= fcap {
+        return vec![clean.to_string()];
+    }
+
+    let char_byte = |char_idx: usize| -> usize {
+        clean.char_indices().nth(char_idx).map(|(b, _)| b).unwrap_or(clean.len())
+    };
+    let mut out = Vec::new();
+    let mut start_byte = 0usize;
+    let mut is_first = true;
+
+    while start_byte < clean.len() {
+        while start_byte < clean.len() {
+            let ch = clean[start_byte..].chars().next().unwrap();
+            if ch.is_whitespace() {
+                start_byte += ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+        if start_byte >= clean.len() {
+            break;
+        }
+        let rest = &clean[start_byte..];
+        let cap = if is_first { fcap } else { ncap };
+        let rest_chars = rest.chars().count();
+        if rest_chars <= cap {
+            out.push(rest.trim().to_string());
+            break;
+        }
+        let max_byte = char_byte(clean[..start_byte].chars().count() + cap) - start_byte;
+        let window = &rest[..floor_char_boundary(rest, max_byte)];
+
+        let mut split_at = None;
+        let min_sentence = if is_first { 12 } else { cap / 3 };
+        let min_clause = if is_first { 18 } else { cap / 3 };
+        let min_space = if is_first { 12 } else { cap / 3 };
+
+        if let Some((idx, ch)) = window
+            .char_indices()
+            .rev()
+            .find(|(_, c)| matches!(c, '.' | '!' | '?' | '。' | '！' | '？' | '।'))
+        {
+            if window[..idx].chars().count() >= min_sentence {
+                split_at = Some(idx + ch.len_utf8());
+            }
+        }
+        if split_at.is_none() && is_first {
+            if let Some((idx, ch)) = window
+                .char_indices()
+                .rev()
+                .find(|(_, c)| matches!(c, ',' | ';' | ':' | '—' | '–'))
+            {
+                if window[..idx].chars().count() >= min_clause {
+                    split_at = Some(idx + ch.len_utf8());
+                }
+            }
+        }
+        if split_at.is_none() {
+            if let Some((idx, _)) = window.char_indices().rev().find(|(_, c)| *c == ' ') {
+                if window[..idx].chars().count() >= min_space {
+                    split_at = Some(idx);
+                }
+            }
+        }
+        let cut = split_at.unwrap_or(window.len()).max(
+            rest.chars().next().map(|c| c.len_utf8()).unwrap_or(1),
+        );
+        let piece = rest[..cut].trim();
+        if !piece.is_empty() {
+            out.push(piece.to_string());
+        }
+        start_byte += cut;
+        is_first = false;
+    }
+    out
+}
+
+fn is_supported_code_ext(ext: &str) -> bool {
+    matches!(
+        ext,
+        "kt" | "kts" | "java" | "py" | "js" | "ts" | "tsx" | "jsx" | "rs" | "go"
+    )
+}
+
+fn is_skip_dir_name(name: &str) -> bool {
+    matches!(
+        name,
+        ".git" | "build" | "target" | "node_modules" | ".gradle" | ".idea" | "dist"
+    )
+}
+
+fn extract_ident(rest: &str) -> Option<&str> {
+    let trimmed = rest.trim_start();
+    let mut chars = trimmed.char_indices();
+    let (_, first) = chars.next()?;
+    if !(first.is_ascii_alphabetic() || first == '_') {
+        return None;
+    }
+    let mut end = first.len_utf8();
+    for (idx, ch) in chars {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            end = idx + ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    Some(&trimmed[..end])
+}
+
+fn parse_symbol_decl(line: &str) -> Option<(&'static str, &str)> {
+    let mut tokens = line.split_whitespace();
+    while let Some(tok) = tokens.next() {
+        match tok {
+            "public" | "private" | "internal" | "protected" | "open" | "abstract"
+            | "data" | "sealed" | "enum" | "export" | "default" | "pub" | "override"
+            | "suspend" | "async" | "final" | "const" | "static" => continue,
+            "class" | "interface" | "object" | "struct" | "trait" | "type" => {
+                let name = tokens.next()?;
+                let ident = extract_ident(name)?;
+                return Some(("class", ident));
+            }
+            "fun" | "def" | "fn" | "function" => {
+                let name = tokens.next()?;
+                let ident = extract_ident(name)?;
+                return Some(("fn", ident));
+            }
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// Fast recursive source symbol indexer returning TSV:
+/// First line: `FILES\t<count>`
+/// Subsequent lines: `<symbol>\t<kind>\t<rel_path>\t<line>`
+pub fn index_code_dir_tsv(root_dir: &str, max_files: usize, max_file_bytes: u64) -> String {
+    let root = std::path::Path::new(root_dir);
+    if !root.is_dir() {
+        return "FILES\t0\n".to_string();
+    }
+    let cap_files = max_files.clamp(1, 2_000);
+    let mut stack = vec![root.to_path_buf()];
+    let mut file_count = 0usize;
+    let mut body = String::with_capacity(8192);
+    let mut per_key_count: HashMap<String, usize> = HashMap::with_capacity(256);
+
+    while let Some(dir) = stack.pop() {
+        if file_count >= cap_files {
+            break;
+        }
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            if ft.is_dir() {
+                if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                    if !is_skip_dir_name(name) {
+                        stack.push(path);
+                    }
+                }
+            } else if ft.is_file() {
+                let ext = path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| e.to_ascii_lowercase())
+                    .unwrap_or_default();
+                if !is_supported_code_ext(&ext) {
+                    continue;
+                }
+                let Ok(meta) = entry.metadata() else {
+                    continue;
+                };
+                if meta.len() == 0 || meta.len() > max_file_bytes {
+                    continue;
+                }
+                let Ok(content) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                let rel = path
+                    .strip_prefix(root)
+                    .unwrap_or(&path)
+                    .to_string_lossy()
+                    .replace('\t', " ");
+                for (i, line) in content.lines().enumerate() {
+                    if line.len() > 400 {
+                        continue;
+                    }
+                    if let Some((kind, name)) = parse_symbol_decl(line) {
+                        let key = name.to_ascii_lowercase();
+                        let cnt = per_key_count.entry(key).or_insert(0);
+                        if *cnt < 16 {
+                            *cnt += 1;
+                            body.push_str(name);
+                            body.push('\t');
+                            body.push_str(kind);
+                            body.push('\t');
+                            body.push_str(&rel);
+                            body.push('\t');
+                            body.push_str(&(i + 1).to_string());
+                            body.push('\n');
+                        }
+                    }
+                }
+                file_count += 1;
+                if file_count >= cap_files {
+                    break;
+                }
+            }
+        }
+    }
+
+    let mut out = String::with_capacity(body.len() + 32);
+    out.push_str("FILES\t");
+    out.push_str(&file_count.to_string());
+    out.push('\n');
+    out.push_str(&body);
+    out
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_ai_antigem_data_pro_AntiproRustCore_nativeSplitFastStart(
+    env: *mut JNIEnv,
+    _class: *mut c_void,
+    text_js: *mut c_void,
+    first_cap: c_int,
+    next_cap: c_int,
+) -> *mut c_void {
+    let text = jstring_to_string(env, text_js);
+    let chunks = split_fast_start_chunks(&text, first_cap.max(24) as usize, next_cap.max(64) as usize);
+    let joined = chunks.join("\u{1E}");
+    string_to_jstring(env, &joined)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_ai_antigem_data_pro_AntiproRustCore_nativeIndexCodeDir(
+    env: *mut JNIEnv,
+    _class: *mut c_void,
+    root_js: *mut c_void,
+    max_files: c_int,
+    max_file_bytes: i64,
+) -> *mut c_void {
+    let root = jstring_to_string(env, root_js);
+    let safe_bytes = if max_file_bytes > 0 {
+        max_file_bytes as u64
+    } else {
+        256_000
+    };
+    let tsv = index_code_dir_tsv(&root, max_files.max(1) as usize, safe_bytes);
+    string_to_jstring(env, &tsv)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1352,6 +1629,42 @@ mod tests {
         let (rms_w, zcr_w) = compute_pcm_rms_and_zcr(&wave);
         assert!((rms_w - 1000.0).abs() < 0.01);
         assert!((zcr_w - 1.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn splits_fast_start_short_first_then_tail() {
+        let text = "Sure thing, I got it. Here is the full explanation of how the parallel audio pipeline removes dead air cleanly.";
+        let parts = split_fast_start_chunks(text, 64, 80);
+        assert!(parts.len() >= 2);
+        assert_eq!(parts[0], "Sure thing, I got it.");
+        assert!(parts.iter().skip(1).all(|p| p.chars().count() <= 80));
+    }
+
+    #[test]
+    fn splits_fast_start_utf8_safe_and_long_words() {
+        let hi = "नमस्ते दोस्त, आज मैं आपकी मदद करने के लिए तैयार हूँ। चलिए शुरू करते हैं!";
+        let parts = split_fast_start_chunks(hi, 32, 64);
+        assert!(!parts.is_empty());
+        assert!(parts.join(" ").contains("नमस्ते"));
+        let long = "A".repeat(120);
+        let lp = split_fast_start_chunks(&long, 30, 64);
+        assert_eq!(lp.join(""), long);
+    }
+
+    #[test]
+    fn indexes_code_dir_symbols_and_skips_build() {
+        let tmp = std::env::temp_dir().join(format!("antipro_idx_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("src")).unwrap();
+        std::fs::create_dir_all(tmp.join("build")).unwrap();
+        std::fs::write(tmp.join("src/App.kt"), "class FastEngine {\n  suspend fun boot() {}\n}\n").unwrap();
+        std::fs::write(tmp.join("build/Ignored.kt"), "class ShouldSkip {}\n").unwrap();
+        let tsv = index_code_dir_tsv(tmp.to_str().unwrap(), 100, 128_000);
+        let _ = std::fs::remove_dir_all(&tmp);
+        assert!(tsv.starts_with("FILES\t1\n"));
+        assert!(tsv.contains("FastEngine\tclass\tsrc/App.kt\t1"));
+        assert!(tsv.contains("boot\tfn\tsrc/App.kt\t2"));
+        assert!(!tsv.contains("ShouldSkip"));
     }
 }
 

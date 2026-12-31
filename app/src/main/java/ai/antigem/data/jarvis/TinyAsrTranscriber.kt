@@ -51,8 +51,19 @@ class TinyAsrTranscriber(
         const val INITIAL_NOISE_FLOOR = 0.006f
         const val NOISE_MULTIPLIER = 2.8f
         const val END_SILENCE_MS = 550L
+        const val SHORT_UTTERANCE_END_SILENCE_MS = 420L
+        const val LONG_UTTERANCE_END_SILENCE_MS = 620L
+        const val SHORT_UTTERANCE_THRESHOLD_SAMPLES = (SAMPLE_RATE_HZ * 12) / 10 // 1.2 s @ 16 kHz
         const val MIN_UTTERANCE_SAMPLES = SAMPLE_RATE_HZ / 4 // 250 ms
         const val MAX_UTTERANCE_SAMPLES = SAMPLE_RATE_HZ * 25 // 25 s bounded RAM
+
+        /** Adaptive end-of-turn silence: snappier for short commands (<1.2 s), patient for longer speech. */
+        fun effectiveEndSilenceMs(utteranceSamples: Int): Long =
+            if (utteranceSamples < SHORT_UTTERANCE_THRESHOLD_SAMPLES) {
+                SHORT_UTTERANCE_END_SILENCE_MS
+            } else {
+                LONG_UTTERANCE_END_SILENCE_MS
+            }
 
         /** Pure-Kotlin RMS helper for unit testing and adaptive VAD gating. */
         fun computeRms(samples: FloatArray, count: Int = samples.size): Float {
@@ -295,7 +306,7 @@ class TinyAsrTranscriber(
                     }
 
                     val reachedMax = utteranceLen >= MAX_UTTERANCE_SAMPLES
-                    val reachedEnd = heardSpeech && silenceMs >= END_SILENCE_MS
+                    val reachedEnd = heardSpeech && silenceMs >= effectiveEndSilenceMs(utteranceLen)
                     if ((reachedEnd || reachedMax) && utteranceLen >= MIN_UTTERANCE_SAMPLES) {
                         val pcm = utterance.copyOf(utteranceLen)
                         utteranceLen = 0

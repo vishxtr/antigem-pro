@@ -26,6 +26,8 @@ object AntiproRustCore {
     @JvmStatic private external fun nativeHasDevanagari(text: String): Boolean
     @JvmStatic private external fun nativeCleanSpeechText(raw: String): String
     @JvmStatic private external fun nativeComputePcmRmsZcr(samples: ShortArray, count: Int): Long
+    @JvmStatic private external fun nativeSplitFastStart(text: String, firstCap: Int, nextCap: Int): String
+    @JvmStatic private external fun nativeIndexCodeDir(rootDir: String, maxFiles: Int, maxFileBytes: Long): String
 
     fun version(): String =
         if (!loaded) "kotlin-fallback" else runCatching { nativeVersion() }.getOrDefault("kotlin-fallback")
@@ -74,6 +76,21 @@ object AntiproRustCore {
     fun computePcmRmsZcrOrNull(samples: ShortArray, count: Int): Long? {
         if (!loaded || count <= 0 || count > samples.size) return null
         return runCatching { nativeComputePcmRmsZcr(samples, count) }.getOrNull()
+    }
+
+    /** UTF-8-safe fast-start TTS chunk splitter via Rust (`\u001E`-delimited). */
+    fun splitFastStartOrNull(text: String, firstCap: Int = 64, nextCap: Int = 240): List<String>? {
+        if (!loaded) return null
+        return runCatching {
+            val joined = nativeSplitFastStart(text, firstCap, nextCap)
+            if (joined.isEmpty()) emptyList() else joined.split('\u001E').filter { it.isNotEmpty() }
+        }.getOrNull()
+    }
+
+    /** Zero-regex recursive code-graph indexer via Rust returning compact TSV. */
+    fun indexCodeDirOrNull(rootDir: String, maxFiles: Int = 500, maxFileBytes: Long = 256_000L): String? {
+        if (!loaded) return null
+        return runCatching { nativeIndexCodeDir(rootDir, maxFiles, maxFileBytes) }.getOrNull()
     }
 }
 
