@@ -238,6 +238,25 @@ object AntiProHarness {
             }
         }
 
+        // 6. Free Web Search HTML Distiller
+        measure("WebSearch", "html_distill_speed") {
+            val html = "<html><script>alert(1)</script><nav>Menu</nav><h1>Title</h1><p>Fast &amp; free search.</p><footer>End</footer></html>"
+            val md = FreeWebSearch.distillHtml(html, 500)
+            val ok = md.contains("Fast & free search") && !md.contains("alert(1)") && !md.contains("Menu")
+            ok to "ratio=${if (html.isNotEmpty()) (md.length * 100 / html.length) else 0}%"
+        }
+
+        // 7. Harness LoopGuard
+        measure("Harness", "loop_guard_detection") {
+            AgentLoopGuard.reset()
+            val h1 = AgentLoopGuard.record("probe_tool", "x", failed = true)
+            val h2 = AgentLoopGuard.record("probe_tool", "x", failed = true)
+            val h3 = AgentLoopGuard.record("probe_tool", "x", failed = true)
+            AgentLoopGuard.reset()
+            val ok = h1 == null && h2 == null && h3 != null
+            ok to if (ok) "3x fail caught" else "missed loop"
+        }
+
         val rt = Runtime.getRuntime()
         val heapUsedMb = (rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L)
         val heapMaxMb = rt.maxMemory() / (1024L * 1024L)
@@ -254,5 +273,19 @@ object AntiProHarness {
             heapMaxMb = heapMaxMb,
             checks = checks
         ).also { lastReport = it }
+    }
+
+    /** Persists the last total run time (ms) so baseline deltas survive app restarts. */
+    fun saveBaselineMs(file: File, totalMs: Long) {
+        try {
+            file.parentFile?.mkdirs()
+            file.writeText(totalMs.toString(), Charsets.UTF_8)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun loadBaselineMs(file: File): Long? {
+        if (!file.isFile) return null
+        return runCatching { file.readText(Charsets.UTF_8).trim().toLongOrNull() }.getOrNull()
     }
 }

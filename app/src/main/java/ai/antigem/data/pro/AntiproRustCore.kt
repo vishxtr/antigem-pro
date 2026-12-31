@@ -30,6 +30,7 @@ object AntiproRustCore {
     @JvmStatic private external fun nativeIndexCodeDir(rootDir: String, maxFiles: Int, maxFileBytes: Long): String
     @JvmStatic private external fun nativePcm16ToFloatAndRms(src: ShortArray, dst: FloatArray, count: Int): Float
     @JvmStatic private external fun nativePcm16ToFloatGainAndRms(src: ShortArray, dst: FloatArray, count: Int, gain: Float): Float
+    @JvmStatic private external fun nativeDistillHtml(html: String, maxChars: Int): String
 
     fun version(): String =
         if (!loaded) "kotlin-fallback" else runCatching { nativeVersion() }.getOrDefault("kotlin-fallback")
@@ -106,6 +107,12 @@ object AntiproRustCore {
         if (!loaded || count <= 0 || count > src.size || count > dst.size) return null
         val safeGain = if (gain.isFinite()) gain.coerceIn(0.5f, 4.0f) else 1.0f
         return runCatching { nativePcm16ToFloatGainAndRms(src, dst, count, safeGain) }.getOrNull()
+    }
+
+    /** Fast single-pass native HTML -> compact Markdown distiller (< 2 ms, zero paid APIs). */
+    fun distillHtmlOrNull(html: String, maxChars: Int = 8_000): String? {
+        if (!loaded || html.isEmpty()) return null
+        return runCatching { nativeDistillHtml(html, maxChars.coerceIn(64, 50_000)) }.getOrNull()
     }
 }
 

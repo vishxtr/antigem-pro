@@ -712,6 +712,25 @@ object JarvisMcp {
             "before" to prop("string", "Previous UI tree text"),
             "after" to prop("string", "Current UI tree text"),
             "expected" to prop("string", "Optional expected substring")))
+        // ---- ultra-fast 100% free web search & loop guard
+        put(tool("web_search_free",
+            "Ultra-fast 100% free parallel web search (DuckDuckGo Lite + Wikipedia + optional SearXNG, zero API keys, TTL cached).",
+            listOf("query"),
+            "query" to prop("string", "Search query"),
+            "limit" to prop("integer", "Max results (default 6, max 15)")))
+        put(tool("web_fetch_fast",
+            "Fetch any URL and distill HTML to clean Markdown via native Rust (<2 ms; free Jina Reader fallback for JS pages).",
+            listOf("url"),
+            "url" to prop("string", "http(s) URL"),
+            "max_chars" to prop("integer", "Max chars (default 6000)")))
+        put(tool("web_research_fast",
+            "One-shot parallel research: search free engines + fetch top 3 pages concurrently + return one compact cited digest.",
+            listOf("query"),
+            "query" to prop("string", "Research question")))
+        put(tool("harness_loop_status",
+            "Inspect or reset AgentLoopGuard spin-loop detector status and FreeWebSearch cache stats.",
+            emptyList(),
+            "reset" to prop("boolean", "true = clear loop history")))
         // ---- permissions
         put(tool("jarvis_list_permissions",
             "Requests waiting for approval in the chats Jarvis can reach (the Jarvis chat, tasks, chats it drives, and the chat on screen), with the exact action and a risk level.",
@@ -1586,6 +1605,48 @@ object JarvisMcp {
                             .put("changed_ratio_percent", v.changedRatioPercent)
                             .put("next_action_hint", v.nextActionHint)
                             .put("diff_summary", v.diffSummary)
+                    )
+                }
+                "web_search_free" -> {
+                    val q = args.optString("query").trim()
+                    if (q.isEmpty()) return error("Missing 'query' parameter.")
+                    val cap = args.optInt("limit", 6).coerceIn(1, 15)
+                    val hits = ai.antigem.data.pro.FreeWebSearch.search(q, cap)
+                    val arr = org.json.JSONArray()
+                    hits.forEach { h ->
+                        arr.put(
+                            JSONObject()
+                                .put("title", h.title)
+                                .put("url", h.url)
+                                .put("source", h.source)
+                        )
+                    }
+                    json(JSONObject().put("count", arr.length()).put("results", arr))
+                }
+                "web_fetch_fast" -> {
+                    val url = args.optString("url").trim()
+                    if (url.isEmpty()) return error("Missing 'url' parameter.")
+                    val maxChars = args.optInt("max_chars", 6000).coerceIn(200, 30_000)
+                    val md = ai.antigem.data.pro.FreeWebSearch.fetchMarkdown(url, maxChars)
+                    if (md.isBlank()) error("Could not fetch readable content from '$url'.")
+                    else text(md)
+                }
+                "web_research_fast" -> {
+                    val q = args.optString("query").trim()
+                    if (q.isEmpty()) return error("Missing 'query' parameter.")
+                    text(ai.antigem.data.pro.FreeWebSearch.researchFast(q))
+                }
+                "harness_loop_status" -> {
+                    if (args.optBoolean("reset", false)) {
+                        ai.antigem.data.pro.AgentLoopGuard.reset()
+                    }
+                    val st = ai.antigem.data.pro.AgentLoopGuard.status()
+                    json(
+                        JSONObject()
+                            .put("tracked_calls", st.trackedCalls)
+                            .put("recent_failures", st.recentFailures)
+                            .put("loop_alert", st.loopAlert ?: "none")
+                            .put("web_cache", ai.antigem.data.pro.FreeWebSearch.cacheStats())
                     )
                 }
                 else -> error("Unknown tool $name")

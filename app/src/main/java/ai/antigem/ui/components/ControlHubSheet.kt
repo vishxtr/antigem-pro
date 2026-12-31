@@ -1329,9 +1329,10 @@ fun ControlHubSheet(
 
                     item {
                         val harnessClip = androidx.compose.ui.platform.LocalClipboardManager.current
-                        var lastBaselineMs by remember { mutableStateOf<Long?>(null) }
+                        val baselineFile = remember { java.io.File(context.filesDir, "antipro_harness_baseline.txt") }
+                        var lastBaselineMs by remember { mutableStateOf(ai.antigem.data.pro.AntiProHarness.loadBaselineMs(baselineFile)) }
                         var harnessSummary by remember {
-                            mutableStateOf(ai.antigem.data.pro.AntiProHarness.lastReport?.summaryLine() ?: "Not run yet")
+                            mutableStateOf(ai.antigem.data.pro.AntiProHarness.lastReport?.summaryLine(lastBaselineMs) ?: "Not run yet")
                         }
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
@@ -1342,7 +1343,7 @@ fun ControlHubSheet(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    "Universal App Harness (Voice · Agent · Security · IDE)",
+                                    "Universal App Harness (Voice · Agent · Web · Security · IDE)",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -1361,6 +1362,7 @@ fun ControlHubSheet(
                                             val r = ai.antigem.data.pro.AntiProHarness.run("quick")
                                             harnessSummary = r.summaryLine(lastBaselineMs)
                                             lastBaselineMs = r.totalDurationMs
+                                            ai.antigem.data.pro.AntiProHarness.saveBaselineMs(baselineFile, r.totalDurationMs)
                                         },
                                         modifier = Modifier.weight(1f),
                                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
@@ -1370,6 +1372,7 @@ fun ControlHubSheet(
                                             val r = ai.antigem.data.pro.AntiProHarness.run("full")
                                             harnessSummary = r.summaryLine(lastBaselineMs)
                                             lastBaselineMs = r.totalDurationMs
+                                            ai.antigem.data.pro.AntiProHarness.saveBaselineMs(baselineFile, r.totalDurationMs)
                                         },
                                         modifier = Modifier.weight(1f),
                                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)

@@ -1759,6 +1759,201 @@ mod tests {
         assert!(dst[0] <= 1.0 && dst[0] > 0.9, "got {}", dst[0]);
         assert!(dst[1] >= -1.0 && dst[1] < -0.9, "got {}", dst[1]);
     }
+
+    #[test]
+    fn distills_html_strips_scripts_nav_and_preserves_content() {
+        let html = "<html><head><title>Doc</title><script>var x=1;</script><style>.a{color:red}</style></head>\
+            <body><nav>Home | Menu</nav><main><h1>Fast Search</h1><p>Hello &amp; welcome to <b>AntiGem</b>.</p>\
+            <ul><li>One</li><li>Two</li></ul></main><footer>Copyright 2026</footer></body></html>";
+        let md = distill_html_to_markdown(html, 4000);
+        assert!(md.contains("# Fast Search"), "got: {md}");
+        assert!(md.contains("Hello & welcome to AntiGem"), "got: {md}");
+        assert!(md.contains("- One"), "got: {md}");
+        assert!(!md.contains("var x=1"), "script leaked: {md}");
+        assert!(!md.contains("color:red"), "style leaked: {md}");
+        assert!(!md.contains("Copyright 2026"), "footer leaked: {md}");
+        assert!(!md.contains("Home | Menu"), "nav leaked: {md}");
+    }
+
+    #[test]
+    fn distill_html_respects_max_chars_and_utf8() {
+        let html = format!("<p>{}</p>", "नमस्ते दुनिया ".repeat(40));
+        let md = distill_html_to_markdown(&html, 60);
+        assert!(md.chars().count() <= 60, "len={}", md.chars().count());
+        assert!(!md.is_empty());
+    }
+}
+
+/// Fast single-pass HTML-to-Markdown distiller for free LLM web fetching.
+/// Strips `<script>`, `<style>`, `<noscript>`, `<svg>`, `<nav>`, `<footer>`, `<header>`,
+/// HTML comments, and tags, decodes common entities, and truncates safely on UTF-8 boundaries.
+pub fn distill_html_to_markdown(html: &str, max_chars: usize) -> String {
+    if html.is_empty() || max_chars == 0 {
+        return String::new();
+    }
+    let bytes = html.as_bytes();
+    let len = bytes.len();
+    let mut i = 0usize;
+    let mut out = String::with_capacity(html.len().min(max_chars.saturating_mul(3)));
+    let mut skip_tag: Option<&'static str> = None;
+    let mut last_ws = true;
+    let mut char_count = 0usize;
+
+    let push_ws = |buf: &mut String, lws: &mut bool, cc: &mut usize, newline: bool| {
+        if *cc >= max_chars {
+            return;
+        }
+        if newline {
+            while buf.ends_with(' ') {
+                buf.pop();
+                *cc = cc.saturating_sub(1);
+            }
+            if !buf.ends_with('\n') && !buf.is_empty() {
+                buf.push('\n');
+                *cc += 1;
+            }
+            *lws = true;
+        } else if !*lws && !buf.is_empty() {
+            buf.push(' ');
+            *cc += 1;
+            *lws = true;
+        }
+    };
+
+    while i < len && char_count < max_chars {
+        if let Some(target) = skip_tag {
+            if bytes[i] == b'<' && i + 2 + target.len() < len && bytes[i + 1] == b'/' {
+                let end_slice = &html[i + 2..];
+                if end_slice.len() >= target.len()
+                    && end_slice[..target.len()].eq_ignore_ascii_case(target)
+                {
+                    if let Some(gt) = end_slice.find('>') {
+                        i += 2 + gt + 1;
+                        skip_tag = None;
+                        continue;
+                    }
+                }
+            }
+            i += html[i..].chars().next().map(|c| c.len_utf8()).unwrap_or(1);
+            continue;
+        }
+
+        if bytes[i] == b'<' {
+            // Skip HTML comments <!-- ... -->
+            if html[i..].starts_with("<!--") {
+                if let Some(end) = html[i + 4..].find("-->") {
+                    i += 4 + end + 3;
+                    continue;
+                }
+                break;
+            }
+            if let Some(rel_gt) = html[i..].find('>') {
+                let tag_raw = &html[i + 1..i + rel_gt];
+                let tag_trim = tag_raw.trim();
+                let is_close = tag_trim.starts_with('/');
+                let name_start = if is_close { tag_trim[1..].trim_start() } else { tag_trim };
+                let tag_name: String = name_start
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric())
+                    .map(|c| c.to_ascii_lowercase())
+                    .collect();
+                i += rel_gt + 1;
+
+                if !is_close {
+                    match tag_name.as_str() {
+                        "script" => { skip_tag = Some("script"); continue; }
+                        "style" => { skip_tag = Some("style"); continue; }
+                        "noscript" => { skip_tag = Some("noscript"); continue; }
+                        "svg" => { skip_tag = Some("svg"); continue; }
+                        "nav" => { skip_tag = Some("nav"); continue; }
+                        "footer" => { skip_tag = Some("footer"); continue; }
+                        "header" => { skip_tag = Some("header"); continue; }
+                        "h1" => {
+                            push_ws(&mut out, &mut last_ws, &mut char_count, true);
+                            for ch in "# ".chars() { if char_count < max_chars { out.push(ch); char_count += 1; } }
+                            last_ws = true;
+                        }
+                        "h2" => {
+                            push_ws(&mut out, &mut last_ws, &mut char_count, true);
+                            for ch in "## ".chars() { if char_count < max_chars { out.push(ch); char_count += 1; } }
+                            last_ws = true;
+                        }
+                        "h3" => {
+                            push_ws(&mut out, &mut last_ws, &mut char_count, true);
+                            for ch in "### ".chars() { if char_count < max_chars { out.push(ch); char_count += 1; } }
+                            last_ws = true;
+                        }
+                        "li" => {
+                            push_ws(&mut out, &mut last_ws, &mut char_count, true);
+                            for ch in "- ".chars() { if char_count < max_chars { out.push(ch); char_count += 1; } }
+                            last_ws = true;
+                        }
+                        "p" | "div" | "br" | "tr" | "section" | "article" | "main" | "pre" | "blockquote" => {
+                            push_ws(&mut out, &mut last_ws, &mut char_count, true);
+                        }
+                        "td" | "th" => push_ws(&mut out, &mut last_ws, &mut char_count, false),
+                        _ => {}
+                    }
+                } else {
+                    match tag_name.as_str() {
+                        "h1" | "h2" | "h3" | "p" | "div" | "li" | "tr" | "section" | "article" | "pre" | "blockquote" => {
+                            push_ws(&mut out, &mut last_ws, &mut char_count, true);
+                        }
+                        _ => {}
+                    }
+                }
+                continue;
+            }
+        }
+
+        // Decode common HTML entities inline
+        if bytes[i] == b'&' {
+            let rest = &html[i..];
+            let decoded = if rest.starts_with("&amp;") { Some(('&', 5)) }
+                else if rest.starts_with("&lt;") { Some(('<', 4)) }
+                else if rest.starts_with("&gt;") { Some(('>', 4)) }
+                else if rest.starts_with("&quot;") { Some(('"', 6)) }
+                else if rest.starts_with("&#39;") || rest.starts_with("&apos;") {
+                    Some(('\'', if rest.starts_with("&#39;") { 5 } else { 6 }))
+                } else if rest.starts_with("&nbsp;") { Some((' ', 6)) }
+                else { None };
+            if let Some((ch, step)) = decoded {
+                if ch == ' ' {
+                    push_ws(&mut out, &mut last_ws, &mut char_count, false);
+                } else {
+                    out.push(ch);
+                    char_count += 1;
+                    last_ws = false;
+                }
+                i += step;
+                continue;
+            }
+        }
+
+        let ch = html[i..].chars().next().unwrap();
+        i += ch.len_utf8();
+        if ch.is_whitespace() {
+            push_ws(&mut out, &mut last_ws, &mut char_count, false);
+        } else {
+            out.push(ch);
+            char_count += 1;
+            last_ws = false;
+        }
+    }
+    out.trim().to_string()
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_ai_antigem_data_pro_AntiproRustCore_nativeDistillHtml(
+    env: *mut JNIEnv,
+    _class: *mut c_void,
+    html_js: *mut c_void,
+    max_chars: c_int,
+) -> *mut c_void {
+    let html = jstring_to_string(env, html_js);
+    let cap = if max_chars > 0 { max_chars as usize } else { 12_000 };
+    let md = distill_html_to_markdown(&html, cap);
+    string_to_jstring(env, &md)
 }
 
 /// Converts signed 16-bit PCM shorts to normalized floats in `[-1.0, 1.0]` with optional
