@@ -1392,6 +1392,114 @@ fun ControlHubSheet(
                     }
 
                     item {
+                        var activeMode by remember { mutableStateOf(ai.antigem.data.pro.SecurityGatekeeper.permissionMode) }
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(Icons.Outlined.Security, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                                    Text(
+                                        "Permission Mode & CaMeL Firewall",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                Text(
+                                    "Untrusted web/notification text cannot invoke privileged tools. Loopback Host/Origin CSRF guard active.",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    ai.antigem.data.pro.TaintFirewall.PermissionMode.entries.forEach { mode ->
+                                        androidx.compose.material3.FilterChip(
+                                            selected = activeMode == mode,
+                                            onClick = {
+                                                activeMode = mode
+                                                ai.antigem.data.pro.SecurityGatekeeper.permissionMode = mode
+                                                Toast.makeText(context, "Permission: ${mode.label}", Toast.LENGTH_SHORT).show()
+                                            },
+                                            label = { Text(mode.label, fontSize = 11.sp, maxLines = 1) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        val obsClip = androidx.compose.ui.platform.LocalClipboardManager.current
+                        val homeDir = remember { ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context) }
+                        var refreshTick by remember { mutableIntStateOf(0) }
+                        val factsCount = remember(refreshTick) { ai.antigem.data.pro.TemporalMemoryGraph.activeFacts().size }
+                        val readyTasks = remember(refreshTick) { ai.antigem.data.pro.TaskDagStore.ready().size }
+                        val totalTasks = remember(refreshTick) { ai.antigem.data.pro.TaskDagStore.listAll().size }
+                        val macrosCount = remember(refreshTick) { ai.antigem.data.pro.MacroReplayStore.list().size }
+                        val traceSum = remember(refreshTick) { ai.antigem.data.pro.AgentTraceStore.summarize() }
+                        val llmSpec = remember(refreshTick) { ai.antigem.data.pro.LocalLlmRuntimeAdapter.inspect(homeDir).recommendedModel }
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    "Agent Intelligence & Observability",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    "Facts: $factsCount · Tasks: $readyTasks/$totalTasks ready · Macros: $macrosCount",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    "Traces: ${traceSum.count} (p50=${traceSum.p50TotalMs}ms · p95=${traceSum.p95TotalMs}ms · err=${traceSum.errorCount})",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    "Offline LLM: ${llmSpec.displayName} (~${llmSpec.approxSizeMb} MB, on-demand) · MCP: memory/code/docs",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    androidx.compose.material3.OutlinedButton(
+                                        onClick = { refreshTick++ },
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                                    ) { Text("Refresh", fontSize = 11.sp, maxLines = 1) }
+                                    TextButton(
+                                        onClick = {
+                                            val otlp = ai.antigem.data.pro.AgentTraceStore.exportOtlpJson(50)
+                                            obsClip.setText(androidx.compose.ui.text.AnnotatedString(otlp))
+                                            Toast.makeText(context, "OTLP JSON copied", Toast.LENGTH_SHORT).show()
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                                    ) { Text("OTLP JSON", fontSize = 11.sp, maxLines = 1) }
+                                }
+                            }
+                        }
+                    }
+
+                    item {
                         var benchText by remember { mutableStateOf<String?>(null) }
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)),

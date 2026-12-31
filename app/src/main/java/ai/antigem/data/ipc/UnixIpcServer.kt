@@ -55,11 +55,15 @@ object UnixIpcServer {
                 // Lock socket permissions to owner only (0600)
                 runCatching { sockFile.setReadable(false, false); sockFile.setReadable(true, true) }
                 runCatching { sockFile.setWritable(false, false); sockFile.setWritable(true, true) }
-                // Auto-register Blood Browser MCP config if the optional arm64 binary is installed
+                // Auto-register Blood Browser, Free Web Search, Memory, Code & Docs MCP servers
                 runCatching {
                     val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context)
+                    ai.antigem.data.pro.TemporalMemoryGraph.init(home)
+                    ai.antigem.data.pro.MacroReplayStore.init(home)
+                    ai.antigem.data.pro.AgentTraceStore.init(home)
                     ai.antigem.data.pro.BloodBrowserMcpHelper.ensureDefaultMcpConfig(home)
                     ai.antigem.data.pro.WebSearchMcpHelper.ensureInstalled(home, sockFile.absolutePath)
+                    ai.antigem.data.pro.ProMcpBundleHelper.ensureInstalled(home)
                 }
 
                 while (running.get()) {

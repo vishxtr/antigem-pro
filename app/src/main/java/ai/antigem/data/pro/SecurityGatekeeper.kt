@@ -10,6 +10,9 @@ import ai.antigem.data.security.UserConfirm
  */
 object SecurityGatekeeper {
 
+    @Volatile
+    var permissionMode: TaintFirewall.PermissionMode = TaintFirewall.PermissionMode.SMART_APPROVE
+
     suspend fun checkOrAsk(
         context: Context,
         grantKey: String,
@@ -19,6 +22,9 @@ object SecurityGatekeeper {
         scope: String = "24h",
         reason: String = ""
     ): Boolean {
+        if (permissionMode == TaintFirewall.PermissionMode.CHAT_ONLY) {
+            return false
+        }
         if (SettingsApprovalStore.hasActiveGrant(grantKey)) {
             return true
         }
@@ -32,4 +38,27 @@ object SecurityGatekeeper {
         }
         return approved
     }
+
+    suspend fun checkWithFirewall(
+        context: Context,
+        toolName: String,
+        provenance: TaintFirewall.TrustLevel,
+        title: String,
+        message: String,
+        scope: String = "session",
+        reason: String = ""
+    ): Boolean = when (TaintFirewall.evaluateToolCall(toolName, provenance, permissionMode)) {
+        TaintFirewall.PolicyDecision.ALLOW -> true
+        TaintFirewall.PolicyDecision.BLOCK -> false
+        TaintFirewall.PolicyDecision.REQUIRE_CONFIRM -> checkOrAsk(
+            context = context,
+            grantKey = "fw:$toolName",
+            proposedValue = toolName,
+            title = title,
+            message = message,
+            scope = scope,
+            reason = reason
+        )
+    }
 }
+
