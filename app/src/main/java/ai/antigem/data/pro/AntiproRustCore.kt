@@ -31,6 +31,8 @@ object AntiproRustCore {
     @JvmStatic private external fun nativePcm16ToFloatAndRms(src: ShortArray, dst: FloatArray, count: Int): Float
     @JvmStatic private external fun nativePcm16ToFloatGainAndRms(src: ShortArray, dst: FloatArray, count: Int, gain: Float): Float
     @JvmStatic private external fun nativeDistillHtml(html: String, maxChars: Int): String
+    @JvmStatic private external fun nativeGuardEvalCommand(command: String): String
+    @JvmStatic private external fun nativeGuardCheckPath(rawPath: String, workspaceRoot: String, isWrite: Boolean, profile: String): String
 
     fun version(): String =
         if (!loaded) "kotlin-fallback" else runCatching { nativeVersion() }.getOrDefault("kotlin-fallback")
@@ -113,6 +115,18 @@ object AntiproRustCore {
     fun distillHtmlOrNull(html: String, maxChars: Int = 8_000): String? {
         if (!loaded || html.isEmpty()) return null
         return runCatching { nativeDistillHtml(html, maxChars.coerceIn(64, 50_000)) }.getOrNull()
+    }
+
+    /** Sub-millisecond native Rust `antipro-guard` command risk check (falls back to Kotlin on JVM). */
+    fun guardEvalCommandOrNull(command: String): String? {
+        if (!loaded) return null
+        return runCatching { nativeGuardEvalCommand(command) }.getOrNull()
+    }
+
+    /** Sub-millisecond native Rust `antipro-guard` path traversal & profile check. */
+    fun guardCheckPathOrNull(rawPath: String, workspaceRoot: String, isWrite: Boolean, profile: String): String? {
+        if (!loaded) return null
+        return runCatching { nativeGuardCheckPath(rawPath, workspaceRoot, isWrite, profile) }.getOrNull()
     }
 }
 

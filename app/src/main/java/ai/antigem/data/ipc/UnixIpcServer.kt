@@ -63,6 +63,8 @@ object UnixIpcServer {
                     ai.antigem.data.pro.MacroReplayStore.init(home)
                     ai.antigem.data.pro.AgentTraceStore.init(home)
                     ai.antigem.data.guard.AntiproGuardEngine.init(home)
+                    ai.antigem.data.pro.OfflineActionQueue.init(home)
+                    ai.antigem.data.pro.CheckpointBackgroundWorker.schedulePeriodic(context)
                     ai.antigem.data.pro.BloodBrowserMcpHelper.ensureDefaultMcpConfig(home)
                     ai.antigem.data.pro.WebSearchMcpHelper.ensureInstalled(home, sockFile.absolutePath)
                     ai.antigem.data.pro.ProMcpBundleHelper.ensureInstalled(home)

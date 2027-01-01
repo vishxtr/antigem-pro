@@ -92,6 +92,32 @@ object RiskInterceptor {
         val trimmed = command.trim()
         if (trimmed.isEmpty()) return Verdict.Allow
 
+        // 0. Native Rust fast path (arm64-v8a libantipro_core.so); falls through to Kotlin on JVM tests
+        ai.antigem.data.pro.AntiproRustCore.guardEvalCommandOrNull(trimmed)?.let { code ->
+            when {
+                code == "allow" -> return Verdict.Allow
+                code == "deny:risk_critical_block" -> return Verdict.Deny("risk_critical_block", "Blocked critical destructive command.")
+                code.startsWith("approval:high:biometric:") -> {
+                    val reason = code.removePrefix("approval:high:biometric:")
+                    return Verdict.RequireApproval(
+                        riskLevel = RiskLevel.HIGH,
+                        summary = "High-risk command ($reason)",
+                        impactPreview = boundedPreview(trimmed, cwd),
+                        requireBiometric = true
+                    )
+                }
+                code.startsWith("approval:medium:tap:") -> {
+                    val reason = code.removePrefix("approval:medium:tap:")
+                    return Verdict.RequireApproval(
+                        riskLevel = RiskLevel.MEDIUM,
+                        summary = "Medium-risk command ($reason)",
+                        impactPreview = listOf("cmd=${trimmed.take(140)}"),
+                        requireBiometric = false
+                    )
+                }
+            }
+        }
+
         // 1. Critical hard block across full string first
         if (CRITICAL_PATTERNS.any { it.containsMatchIn(trimmed) }) {
             return Verdict.Deny("risk_critical_block", "Blocked critical destructive command.")

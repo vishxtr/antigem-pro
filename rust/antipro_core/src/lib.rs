@@ -2045,3 +2045,33 @@ pub unsafe extern "C" fn Java_ai_antigem_data_pro_AntiproRustCore_nativePcm16ToF
     rms
 }
 
+pub mod guard;
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_ai_antigem_data_pro_AntiproRustCore_nativeGuardEvalCommand(
+    env: *mut JNIEnv,
+    _class: *mut c_void,
+    command: *mut c_void,
+) -> *mut c_void {
+    let cmd = jstring_to_string(env, command);
+    let res = guard::eval_shell_command(&cmd);
+    string_to_jstring(env, &res)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_ai_antigem_data_pro_AntiproRustCore_nativeGuardCheckPath(
+    env: *mut JNIEnv,
+    _class: *mut c_void,
+    raw_path: *mut c_void,
+    workspace_root: *mut c_void,
+    is_write: u8,
+    profile: *mut c_void,
+) -> *mut c_void {
+    let path = jstring_to_string(env, raw_path);
+    let root = jstring_to_string(env, workspace_root);
+    let prof = jstring_to_string(env, profile);
+    let res = guard::check_path(&path, &root, is_write != 0, &prof);
+    string_to_jstring(env, res)
+}
+
+
