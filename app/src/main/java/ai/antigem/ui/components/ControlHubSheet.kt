@@ -1439,6 +1439,10 @@ fun ControlHubSheet(
                     }
 
                     item {
+                        ai.antigem.ui.guard.AntiproGuardCard()
+                    }
+
+                    item {
                         val obsClip = androidx.compose.ui.platform.LocalClipboardManager.current
                         val homeDir = remember { ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context) }
                         var refreshTick by remember { mutableIntStateOf(0) }

@@ -29,9 +29,15 @@ object NotificationAutoTriage {
     )
 
     private val IMPORTANT_PACKAGES = setOf(
-        "com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger", "com.google.android.apps.messaging",
-        "com.android.mms", "com.google.android.gm", "com.android.dialer", "com.google.android.dialer",
-        "com.google.android.calendar", "com.android.deskclock", "com.google.android.deskclock"
+        "com.whatsapp",
+        "com.whatsapp.w4b",
+        "org.telegram.messenger",
+        "com.google.android.apps.messaging",
+        "com.android.mms",
+        "com.google.android.gm",
+        "com.android.dialer",
+        "com.google.android.calendar",
+        "com.android.deskclock"
     )
 
     private val IMPORTANT_TERMS = listOf(

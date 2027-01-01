@@ -2,18 +2,18 @@
 
 **AntiGem Pro** is a high-speed, local-first, side-by-side fork of [AntiGem](https://github.com/antigem/antigem) featuring a **16 KB aligned Rust hot-path core (`libantipro_core.so` v0.3.0)**, **token-efficient multi-agent coordination**, **automatic quota failover**, **low-bandwidth zero-beep voice**, **outbound security/redaction**, and an **offline Pro Suite**.
 
-> **Latest Release:** [`v3.0.0-antipro.54`](https://github.com/vishxtr/antigem-pro/releases/tag/v3.0.0-antipro.54)
-> **Direct APK Download:** https://raw.githubusercontent.com/vishxtr/antigem-pro/apk-releases/antigem-pro-v3.0.0-antipro.54-arm64-v8a.apk
+> **Latest Release:** [`v3.0.0-antipro.55`](https://github.com/vishxtr/antigem-pro/releases/tag/v3.0.0-antipro.55)
+> **Direct APK Download:** https://raw.githubusercontent.com/vishxtr/antigem-pro/apk-releases/antigem-pro-v3.0.0-antipro.55-arm64-v8a.apk
 
 ---
 
 ## Install & Upgrade Safety
 - **Package ID:** `ai.antipro` (installs **side-by-side** alongside official `ai.antigem` and `rs.antigem` — never overwrites them)
 - **Target ABI:** `arm64-v8a` (optimized for Android 15 devices such as Moto G54 5G; 16 KB page-size ready)
-- **APK Size:** `82,758,506` bytes (`78.92 MB`, `-PnoMinify=true` under GitHub's 100 MB limit; heavy models download on demand under `~/.agents/models/`)
-- **APK SHA-256:** `1856573a31b344378517ad901e6908917a39f604882d8e62fa913e9d260291bf`
+- **APK Size:** `82,824,114` bytes (`78.99 MB`, `-PnoMinify=true` under GitHub's 100 MB limit; heavy models download on demand under `~/.agents/models/`)
+- **APK SHA-256:** `bb450b0b6538c3799be52efe7d72cf4369665fa9b59ed6c71dc4e38c87befc10`
 - **Signing Cert SHA-256:** `2cb5dbe0134c99bfe94731e341eef29018a5f352696f04462ac8fced5cd7de78` (consistent across all `ai.antipro` builds — **updates in-place with zero data loss**)
-- **Verification:** `40` JUnit suites / `160` tests passed (`0` failures), `22/22` Rust tests passed, `ZIP_CRC=OK`, `ZIPALIGN_16K=OK`, `SHARED_USER_ID_ABSENT=OK`, `APK_ELF_16K_OK=7`
+- **Verification:** `41` JUnit suites / `164` tests passed (`0` failures), `22/22` Rust tests passed, `ZIP_CRC=OK`, `ZIPALIGN_16K=OK`, `SHARED_USER_ID_ABSENT=OK`, `APK_ELF_16K_OK=7`
 
 ---
 
@@ -153,6 +153,7 @@ JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 ./gradlew \
 
 ## Recent Releases (`v3.0.0-antipro.49` – `v53`)
 - **`v3.0.0-antipro.53`:** Side-by-side `ai.antipro` compatibility fixes across X11 Desktop (`com.termux.x11` + `termux-x11-nightly`), Termux:API (`com.termux.api`), Android 15 `<queries>` package visibility (including Shizuku), ChrootBuildScreen releases link, and **Agent Desktop Control (AT-SPI2) & Mini Preview** card on `X11DesktopPage`.
+- **`v3.0.0-antipro.55`:** Full `antipro-guard` middleware implementation (`AntiproGuardTypes`, `CapabilityGuard`, `RiskInterceptor`, `LoopGuard`, `GuardAuditLog`, `PendingApprovalQueue`, `AntiproGuardEngine`), split approval routing (`GuardApprovalReceiver` for Medium risk + translucent `BiometricApprovalActivity` for High risk using built-in `android.hardware.biometrics.BiometricPrompt`), isolated Control Hub `AntiproGuardCard` (Capability Profile Pill, `N Pending` FIFO queue card, inline `LoopGuard` escalation card, audit log viewer), `NotificationAutoTriage` deduplication fix, and `V55AntiproGuardTest`.
 - **`v3.0.0-antipro.54`:** X11 `exit 100` fix (`DEBIAN_FRONTEND=noninteractive`, `dpkg --configure -a`, conflict cleanup, `apt-get install -f -y` retry, `extractErrorSummary()`), one-tap **Install Automation Deps** button, live wiring (`SmartTurnScorer` in `TinyAsrTranscriber`, `AgentTraceStore.record()` in TinyASR/Jarvis/IPC, `TaintFirewall` in `FreeWebSearch`/notifications/IPC, 9 new Jarvis MCP tools), tap-to-click + `Sm`/`Lg` + haptic + 3-min idle auto-pause on `DesktopMiniPreviewOverlay`, Pro `AppUpdateManager` checks (`vishxtr/antigem-pro`), resumable SHA-256 `LocalLlmRuntimeAdapter` downloader, IPC hardening (`MAX_LINE_CHARS`, peer UID check, `since_seq` cursor, `FileLeaseManager.renew()`), `NotificationAutoTriage`, opt-in `TelegramBridgeHelper`, `PermissionModeTileService`, and Control Hub trace/LLM status UI.
 - **`v3.0.0-antipro.52`:** On-demand **`antipro-desktop`** MCP server (CLI-first, `DISPLAY=:0` on demand, AT-SPI2 tree first, `xdotool` click/type with `grab_focus()` fix, fallback `scrot`/`maim`), `desktop-gui-control` routing skill, and draggable in-app **`DesktopMiniPreviewOverlay`** floating window.
 - **`v3.0.0-antipro.51`:** Wave 1–3 Agentic Supercharge — `TaintFirewall` (CaMeL + Goose `PermissionMode` + CSRF), `TemporalMemoryGraph` (+ fix-memory), `ProMcpBundleHelper` (`antipro-memory`, `antipro-code`, `antipro-docs`), `TaskDagStore` (`.beads/issues.jsonl`), `MacroReplayStore`, `SelfSkillGenerator`, `AgentTraceStore` (OTLP JSON), `SmartTurnScorer`, `LocalLlmRuntimeAdapter`, expanded `AntiProHarness` (18 checks), and Control Hub UI/UX cards.

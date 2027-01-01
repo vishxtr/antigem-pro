@@ -485,6 +485,24 @@
             </intent-filter>
         </service>
 
+        <!-- antipro-guard split approval routing: Medium-risk notification actions + High-risk biometric prompt -->
+        <receiver
+            android:name="ai.antigem.data.guard.GuardApprovalReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="ai.antigem.guard.ACTION_APPROVE" />
+                <action android:name="ai.antigem.guard.ACTION_DENY" />
+            </intent-filter>
+        </receiver>
+
+        <activity
+            android:name="ai.antigem.ui.guard.BiometricApprovalActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="" />
+
         <!-- Voice call tile / shortcut: invisible screen that starts the call while it is in front, then closes -->
         <activity
             android:name="ai.antigem.data.voice.VoiceCallLaunchActivity"
