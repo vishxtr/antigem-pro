@@ -88,4 +88,93 @@ object LocalLlmRuntimeAdapter {
 
     fun isModelInstalled(homeDir: File, spec: ModelSpec): Boolean =
         File(modelsDir(homeDir), spec.fileName).let { it.isFile && it.length() > 1024L * 1024L }
+
+    /** Computes lowercase hex SHA-256 for any local model file. */
+    fun sha256Of(file: File): String {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered(64 * 1024).use { input ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    fun verifySha256(file: File, expectedHex: String?): Boolean {
+        val want = expectedHex?.trim()?.lowercase().orEmpty()
+        if (want.isEmpty()) return file.isFile && file.length() > 0L
+        if (!file.isFile) return false
+        return sha256Of(file).equals(want, ignoreCase = true)
+    }
+
+    /**
+     * Resumable HTTP downloader for on-demand local LLM weights under `~/.agents/models/`.
+     * Uses `<file>.part` + HTTP `Range: bytes=<offset>-` and verifies optional SHA-256 before
+     * atomically moving into place (keeps the APK ~52 MB).
+     */
+    fun downloadModelWithResume(
+        homeDir: File,
+        spec: ModelSpec,
+        downloadUrl: String,
+        expectedSha256: String? = null,
+        onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> }
+    ): Result<File> = runCatching {
+        require(downloadUrl.startsWith("https://")) { "Only https:// model URLs are allowed." }
+        val dir = modelsDir(homeDir).apply { mkdirs() }
+        val target = File(dir, spec.fileName)
+        if (target.isFile && verifySha256(target, expectedSha256)) return@runCatching target
+
+        val part = File(dir, "${spec.fileName}.part")
+        val existingBytes = if (part.isFile) part.length() else 0L
+        val conn = (java.net.URL(downloadUrl).openConnection() as java.net.HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 20_000
+            readTimeout = 60_000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "AntiGemPro-ModelDownloader/1.0")
+            if (existingBytes > 0L) setRequestProperty("Range", "bytes=$existingBytes-")
+        }
+        try {
+            val code = conn.responseCode
+            val resume = code == 206 && existingBytes > 0L
+            if (code !in 200..299 && code != 206) {
+                throw IllegalStateException("Model download failed: HTTP $code")
+            }
+            val contentLen = conn.contentLengthLong
+            val total = when {
+                resume && contentLen > 0L -> existingBytes + contentLen
+                contentLen > 0L -> contentLen
+                else -> -1L
+            }
+            var downloaded = if (resume) existingBytes else 0L
+            conn.inputStream.use { input ->
+                java.io.FileOutputStream(part, resume).use { output ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        output.write(buf, 0, n)
+                        downloaded += n
+                        onProgress(downloaded, total)
+                    }
+                    output.flush()
+                }
+            }
+        } finally {
+            conn.disconnect()
+        }
+
+        if (!verifySha256(part, expectedSha256)) {
+            part.delete()
+            throw IllegalStateException("SHA-256 verification failed for ${spec.fileName}")
+        }
+        if (!part.renameTo(target)) {
+            part.copyTo(target, overwrite = true)
+            part.delete()
+        }
+        target
+    }
 }

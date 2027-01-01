@@ -28,7 +28,8 @@ class PhoneAgentNotifications : NotificationListenerService() {
         val title: String,
         val text: String,
         val postedAtMs: Long,
-        val canReply: Boolean
+        val canReply: Boolean,
+        val priority: NotificationAutoTriage.Priority = NotificationAutoTriage.Priority.NORMAL
     )
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -118,7 +119,8 @@ class PhoneAgentNotifications : NotificationListenerService() {
             }
             val safeTitle = scrub(rawTitle).take(120)
             val safeText = scrub(rawText).take(400)
-            val entry = Entry(key, packageName, safeTitle, safeText, postedAtMs, canReply)
+            val priority = NotificationAutoTriage.classify(packageName, rawTitle, rawText)
+            val entry = Entry(key, packageName, safeTitle, safeText, postedAtMs, canReply, priority)
             pushEntry(entry)
             return entry
         }
@@ -133,7 +135,11 @@ class PhoneAgentNotifications : NotificationListenerService() {
 
         private fun scrub(raw: String): String {
             if (raw.isEmpty()) return ""
-            return SensitiveScreenRedactor.redactText(raw)
+            val redacted = SensitiveScreenRedactor.redactText(raw)
+            return ai.antigem.data.pro.TaintFirewall.inspectUntrustedText(
+                redacted,
+                ai.antigem.data.pro.TaintFirewall.TrustLevel.UNTRUSTED_NOTIFICATION
+            ).sanitized
         }
 
         fun recent(limit: Int = 15, packageFilter: String = ""): List<Entry> {

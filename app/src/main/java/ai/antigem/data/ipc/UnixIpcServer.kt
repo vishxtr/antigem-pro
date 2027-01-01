@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicInteger
 object UnixIpcServer {
     private const val MAX_CLIENTS = 16
     private const val CLIENT_SO_TIMEOUT_MS = 30_000
+    internal const val MAX_LINE_CHARS = 512_000
     private val running = AtomicBoolean(false)
     private val connectedClients = AtomicInteger(0)
     private var serverSocket: LocalServerSocket? = null
@@ -91,18 +92,47 @@ object UnixIpcServer {
         }
     }
 
+    private fun readBoundedLine(reader: BufferedReader, maxChars: Int = MAX_LINE_CHARS): String? {
+        val sb = StringBuilder(256)
+        while (true) {
+            val ch = reader.read()
+            if (ch == -1) return if (sb.isEmpty()) null else sb.toString()
+            if (ch == '\n'.code) return sb.toString()
+            if (ch != '\r'.code) {
+                if (sb.length >= maxChars) {
+                    // Drain rest of oversized line so framing stays aligned
+                    while (true) {
+                        val drop = reader.read()
+                        if (drop == -1 || drop == '\n'.code) break
+                    }
+                    throw IllegalArgumentException("ipc_line_too_large")
+                }
+                sb.append(ch.toChar())
+            }
+        }
+    }
+
     private fun handleClient(client: LocalSocket) {
         connectedClients.incrementAndGet()
         try {
             client.use { sock ->
                 runCatching { sock.soTimeout = CLIENT_SO_TIMEOUT_MS }
-                val reader = BufferedReader(InputStreamReader(sock.inputStream, Charsets.UTF_8))
+                val peerOk = runCatching { sock.peerCredentials?.uid == android.os.Process.myUid() }.getOrDefault(true)
                 val writer = PrintWriter(sock.outputStream, true)
-                var line = reader.readLine()
-                while (line != null && running.get()) {
+                if (!peerOk) {
+                    writer.println(JSONObject().put("ok", false).put("error", "peer_uid_denied").toString())
+                    return
+                }
+                val reader = BufferedReader(InputStreamReader(sock.inputStream, Charsets.UTF_8))
+                while (running.get()) {
+                    val line = try {
+                        readBoundedLine(reader)
+                    } catch (e: IllegalArgumentException) {
+                        writer.println(JSONObject().put("ok", false).put("error", e.message ?: "ipc_line_too_large").toString())
+                        continue
+                    } ?: break
                     val resp = dispatchLine(line)
                     writer.println(resp.toString())
-                    line = reader.readLine()
                 }
             }
         } catch (_: Throwable) {
@@ -114,10 +144,14 @@ object UnixIpcServer {
 
     /** Handles a single JSONL IPC command and returns a JSON response object. */
     private fun dispatchLine(raw: String): JSONObject {
-        val reqId = runCatching { JSONObject(raw).optString("req_id") }.getOrDefault("")
+        val startNs = System.nanoTime()
+        var reqId = ""
+        var cmdName = ""
         val resp = runCatching {
             val req = JSONObject(raw)
+            reqId = req.optString("req_id")
             val cmd = req.optString("cmd").trim().lowercase()
+            cmdName = cmd
             val owner = req.optString("owner", "cli")
             when (cmd) {
                 "ping", "status" -> JSONObject()
@@ -133,9 +167,23 @@ object UnixIpcServer {
                     .put("sdk", Build.VERSION.SDK_INT)
 
                 "pub" -> {
+                    val rawPayload = req.optString("payload")
+                    val trustRaw = req.optString("trust").trim().lowercase()
+                    val payload = when (trustRaw) {
+                        "web", "untrusted_web" -> ai.antigem.data.pro.TaintFirewall.inspectUntrustedText(
+                            rawPayload, ai.antigem.data.pro.TaintFirewall.TrustLevel.UNTRUSTED_WEB
+                        ).sanitized
+                        "notification", "untrusted_notification" -> ai.antigem.data.pro.TaintFirewall.inspectUntrustedText(
+                            rawPayload, ai.antigem.data.pro.TaintFirewall.TrustLevel.UNTRUSTED_NOTIFICATION
+                        ).sanitized
+                        "file", "untrusted_file" -> ai.antigem.data.pro.TaintFirewall.inspectUntrustedText(
+                            rawPayload, ai.antigem.data.pro.TaintFirewall.TrustLevel.UNTRUSTED_FILE
+                        ).sanitized
+                        else -> rawPayload
+                    }
                     val ev = ProEventBus.publish(
                         topic = req.optString("topic", "general"),
-                        payload = req.optString("payload"),
+                        payload = payload,
                         source = owner
                     )
                     JSONObject().put("ok", true).put("seq", ev.seq).put("topic", ev.topic)
@@ -161,7 +209,8 @@ object UnixIpcServer {
                 "recent" -> {
                     val list = ProEventBus.recent(
                         limit = req.optInt("limit", 15),
-                        topicPrefix = req.optString("topic")
+                        topicPrefix = req.optString("topic"),
+                        sinceSeq = req.optLong("since_seq", 0L)
                     )
                     val arr = JSONArray()
                     list.forEach { ev ->
@@ -174,7 +223,7 @@ object UnixIpcServer {
                                 .put("payload", ev.payload)
                         )
                     }
-                    JSONObject().put("ok", true).put("events", arr)
+                    JSONObject().put("ok", true).put("events", arr).put("last_seq", ProEventBus.totalPublished())
                 }
 
                 "trim" -> {
@@ -548,6 +597,16 @@ object UnixIpcServer {
             JSONObject().put("ok", false).put("error", it.message ?: "invalid request")
         }
         if (reqId.isNotEmpty()) resp.put("req_id", reqId)
+        if (cmdName.isNotEmpty() && cmdName != "ping" && cmdName != "status" && cmdName != "recent") {
+            val ms = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(0L)
+            ai.antigem.data.pro.AgentTraceStore.record(
+                name = "ipc.$cmdName",
+                provider = "ipc",
+                toolMs = ms,
+                totalMs = ms,
+                ok = resp.optBoolean("ok", false)
+            )
+        }
         return resp
     }
 

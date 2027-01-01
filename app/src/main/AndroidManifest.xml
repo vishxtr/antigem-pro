@@ -473,6 +473,18 @@
             </intent-filter>
         </service>
 
+        <!-- AntiGem Pro permission mode Quick Settings tile: one tap cycles Chat Only / Always Ask / Smart Approve / Auto -->
+        <service
+            android:name="ai.antigem.data.pro.PermissionModeTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_jarvis_mic"
+            android:label="AntiGem Mode"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <!-- Voice call tile / shortcut: invisible screen that starts the call while it is in front, then closes -->
         <activity
             android:name="ai.antigem.data.voice.VoiceCallLaunchActivity"

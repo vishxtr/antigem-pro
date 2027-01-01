@@ -1467,13 +1467,17 @@ fun ControlHubSheet(
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                val llmInstalled = remember(refreshTick) {
+                                    ai.antigem.data.pro.LocalLlmRuntimeAdapter.isModelInstalled(homeDir, llmSpec)
+                                }
+                                val traceHealth = if (traceSum.errorCount == 0) "OK" else "${traceSum.errorCount} err"
                                 Text(
-                                    "Traces: ${traceSum.count} (p50=${traceSum.p50TotalMs}ms · p95=${traceSum.p95TotalMs}ms · err=${traceSum.errorCount})",
+                                    "Traces: ${traceSum.count} [$traceHealth] · p50=${traceSum.p50TotalMs}ms · p95=${traceSum.p95TotalMs}ms",
                                     fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (traceSum.errorCount == 0) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
                                 )
                                 Text(
-                                    "Offline LLM: ${llmSpec.displayName} (~${llmSpec.approxSizeMb} MB, on-demand) · MCP: memory/code/docs",
+                                    "Offline LLM: ${llmSpec.displayName} (~${llmSpec.approxSizeMb} MB · ${if (llmInstalled) "Installed" else "On-demand"})",
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

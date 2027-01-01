@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,15 +45,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.rememberCoroutineScope
+import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.pro.DesktopPreviewState
 import ai.antigem.data.x11.X11DesktopManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.roundToInt
@@ -63,6 +70,8 @@ import kotlin.math.roundToInt
  * Updates whenever `antipro-desktop` executes `desktop_start`, `desktop_launch`, `desktop_click`,
  * `desktop_type`, `desktop_key`, or `desktop_screenshot`, letting the user watch agent GUI
  * actions live without leaving chat — or jump into full Termux:X11 with one tap.
+ * Includes tap-to-click forwarding, compact/wide size toggle, haptic feedback, and a 3-minute
+ * idle auto-pause timer to save battery.
  */
 @Composable
 fun DesktopMiniPreviewOverlay(modifier: Modifier = Modifier) {
@@ -70,9 +79,22 @@ fun DesktopMiniPreviewOverlay(modifier: Modifier = Modifier) {
     if (!snap.visible) return
 
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
     var offsetX by remember { mutableStateOf(0f) }
     var offsetY by remember { mutableStateOf(0f) }
+    var expanded by remember { mutableStateOf(false) }
+    var lastTapLabel by remember { mutableStateOf<String?>(null) }
     var frameBitmap by remember { mutableStateOf<Bitmap?>(null) }
+
+    // Idle auto-pause after 3 minutes without frame updates to save battery.
+    LaunchedEffect(snap.updatedAtMs, snap.liveEnabled, snap.active) {
+        if (!snap.liveEnabled || !snap.active) return@LaunchedEffect
+        delay(3 * 60 * 1000L)
+        if (DesktopPreviewState.state.value.liveEnabled) {
+            DesktopPreviewState.toggleLive()
+        }
+    }
 
     LaunchedEffect(snap.lastFramePath, snap.updatedAtMs, snap.liveEnabled) {
         if (!snap.liveEnabled || snap.lastFramePath.isBlank()) return@LaunchedEffect
@@ -92,7 +114,7 @@ fun DesktopMiniPreviewOverlay(modifier: Modifier = Modifier) {
     Card(
         modifier = modifier
             .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
-            .width(232.dp)
+            .width(if (expanded) 308.dp else 232.dp)
             .pointerInput(Unit) {
                 detectDragGestures { change, dragAmount ->
                     change.consume()
@@ -141,7 +163,7 @@ fun DesktopMiniPreviewOverlay(modifier: Modifier = Modifier) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(116.dp)
+                    .height(if (expanded) 164.dp else 116.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(Color(0xFF111827)),
                 contentAlignment = Alignment.Center
@@ -150,8 +172,29 @@ fun DesktopMiniPreviewOverlay(modifier: Modifier = Modifier) {
                 if (bmp != null) {
                     Image(
                         bitmap = bmp.asImageBitmap(),
-                        contentDescription = "Live X11 desktop preview",
-                        modifier = Modifier.fillMaxWidth().height(116.dp),
+                        contentDescription = "Live X11 desktop preview (tap to click)",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(if (expanded) 164.dp else 116.dp)
+                            .pointerInput(bmp, snap.display) {
+                                detectTapGestures { pos ->
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    val w = size.width.toFloat().coerceAtLeast(1f)
+                                    val h = size.height.toFloat().coerceAtLeast(1f)
+                                    val x = ((pos.x / w) * (bmp.width * 2)).roundToInt().coerceAtLeast(0)
+                                    val y = ((pos.y / h) * (bmp.height * 2)).roundToInt().coerceAtLeast(0)
+                                    lastTapLabel = "tap ($x,$y)"
+                                    scope.launch(Dispatchers.IO) {
+                                        runCatching {
+                                            LocalEnvironmentManager.executeCommand(
+                                                "DISPLAY=${snap.display} xdotool mousemove $x $y click 1",
+                                                context,
+                                                timeoutSeconds = 5
+                                            )
+                                        }
+                                    }
+                                }
+                            },
                         contentScale = ContentScale.Crop
                     )
                 } else {
@@ -169,13 +212,20 @@ fun DesktopMiniPreviewOverlay(modifier: Modifier = Modifier) {
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = snap.lastAction,
+                    text = lastTapLabel ?: snap.lastAction,
                     fontSize = 10.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                TextButton(
+                    onClick = { expanded = !expanded },
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                    modifier = Modifier.height(24.dp)
+                ) {
+                    Text(if (expanded) "Sm" else "Lg", fontSize = 10.sp, maxLines = 1)
+                }
                 TextButton(
                     onClick = { runCatching { X11DesktopManager.open(context) } },
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),

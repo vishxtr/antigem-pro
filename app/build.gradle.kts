@@ -152,8 +152,9 @@ android {
             buildConfigField("int", "HUB_PORT", releaseHubPort)
             buildConfigField("int", "BROWSER_MCP_PORT", releaseBrowserMcpPort)
             buildConfigField("boolean", "HAS_CHROOT", "${hasChroot("release")}")
-            isMinifyEnabled = true
-            isShrinkResources = true
+            val minifyRelease = !project.hasProperty("noMinify")
+            isMinifyEnabled = minifyRelease
+            isShrinkResources = minifyRelease
             // Keep identical signing cert (debug.keystore) for side-by-side ai.antipro updates with zero data loss.
             signingConfig = if (isProRelease) signingConfigs.getByName("debug") else signingConfigs.getByName("release")
             proguardFiles(

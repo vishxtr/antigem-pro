@@ -111,7 +111,7 @@ object X11DesktopManager {
     }
 
     /** What is running right now, so the screen shows progress and the log in that step. */
-    enum class Task { APP, COMPANION, DESKTOP, BROWSER, START }
+    enum class Task { APP, COMPANION, DESKTOP, BROWSER, AUTOMATION, START }
 
     data class AppInfo(
         val versionName: String?,
@@ -415,15 +415,29 @@ object X11DesktopManager {
 
     // ---------------- step 2: the companion package (termux-x11 command) ----------------
 
+    internal fun buildCompanionInstallCommand(wantOfficial: Boolean, debPath: String? = null): String {
+        val preflight = "export DEBIAN_FRONTEND=noninteractive; dpkg --configure -a || true"
+        val enableRepo = "apt-get update && apt-get install -y $KEEP_CONFIGS x11-repo && apt-get update"
+        return if (wantOfficial) {
+            val conflict = "dpkg -s $COMPANION_ANTIGEM >/dev/null 2>&1 && apt-get remove -y $COMPANION_ANTIGEM || true"
+            val install = "(apt-get install -y $KEEP_CONFIGS $COMPANION_OFFICIAL || (apt-get install -f -y $KEEP_CONFIGS && apt-get install -y $KEEP_CONFIGS $COMPANION_OFFICIAL))"
+            "$preflight; $conflict; $enableRepo && $install"
+        } else {
+            val path = requireNotNull(debPath) { "debPath required for $COMPANION_ANTIGEM" }
+            val conflict = "dpkg -s $COMPANION_OFFICIAL >/dev/null 2>&1 && apt-get remove -y $COMPANION_OFFICIAL || true"
+            val install = "(apt-get install -y $KEEP_CONFIGS '$path' || (apt-get install -f -y $KEEP_CONFIGS && apt-get install -y $KEEP_CONFIGS '$path'))"
+            "$preflight; $conflict; $enableRepo && $install; s=\$?; rm -f '$path'; exit \$s"
+        }
+    }
+
     fun installCompanion() = runTask(Task.COMPANION) {
         if (chroot != null) {
             appendLog(L.x11.desktopManager.notNeededInTheUbuntuChroot)
             return@runTask
         }
-        val enableRepo = "apt-get update && apt-get install -y $KEEP_CONFIGS x11-repo && apt-get update"
         val wantOfficial = _state.value.neededCompanion == COMPANION_OFFICIAL
         if (wantOfficial) {
-            val command = "$enableRepo && apt-get install -y $KEEP_CONFIGS $COMPANION_OFFICIAL"
+            val command = buildCompanionInstallCommand(wantOfficial = true)
             shellTask(L.settings.terminal.installing(COMPANION_OFFICIAL), command, 1800)
             return@runTask
         }
@@ -433,10 +447,32 @@ object X11DesktopManager {
         appendLog(url)
         download(url, deb) { pct -> _state.update { it.copy(progress = L.x11.desktopManager.downloadingNamePct(COMPANION_ANTIGEM, pct)) } }
         appendLog(L.x11.desktopManager.downloadedValueKb(deb.length() / 1024))
-        // A path (not a name) makes apt install the file and pull its dependency (xkeyboard-config) from x11-repo;
-        // it also removes termux-x11-nightly, which it conflicts with
-        val command = "$enableRepo && apt-get install -y $KEEP_CONFIGS '${deb.absolutePath}'; s=\$?; rm -f '${deb.absolutePath}'; exit \$s"
+        // Pre-flight dpkg repair + conflict cleanup + apt-get -f retry prevents opaque exit 100 failures.
+        val command = buildCompanionInstallCommand(wantOfficial = false, debPath = deb.absolutePath)
         shellTask(L.settings.terminal.installing(COMPANION_ANTIGEM), command, 1800)
+    }
+
+    /** One-tap installer for agent desktop automation deps (xdotool, scrot, dbus, AT-SPI2). */
+    fun installAutomationDeps() = runTask(Task.AUTOMATION) {
+        chroot?.let { install ->
+            chrootTask(
+                install,
+                "Installing automation deps (xdotool, scrot, dbus, at-spi2)…",
+                "export DEBIAN_FRONTEND=noninteractive; dpkg --configure -a || true; " +
+                    "apt-get update && apt-get install -y --no-install-recommends $KEEP_CONFIGS " +
+                    "xdotool scrot dbus-x11 at-spi2-core python3-gi gir1.2-atspi-2.0",
+                asRoot = true,
+                timeoutSeconds = 1800
+            )
+            return@runTask
+        }
+        shellTask(
+            "Installing automation deps (xdotool, scrot, dbus)…",
+            "export DEBIAN_FRONTEND=noninteractive; dpkg --configure -a || true; " +
+                "apt-get update && apt-get install -y $KEEP_CONFIGS x11-repo && apt-get update && " +
+                "(apt-get install -y $KEEP_CONFIGS xdotool scrot dbus || (apt-get install -f -y $KEEP_CONFIGS && apt-get install -y $KEEP_CONFIGS xdotool scrot dbus))",
+            1800
+        )
     }
 
     // ---------------- step 3: a desktop ----------------
@@ -770,8 +806,10 @@ object X11DesktopManager {
         appendLog("$ $command")
         val result = shell(command, timeoutSeconds) { line -> if (line.isNotBlank()) appendLog(line) }
         if (result.exitCode != 0) {
-            report(if (ranOutOfSpace()) StorageSpace.outOfSpaceMessage()
-                else L.x11.desktopManager.failedExitExitcodeCheckTheLog(result.exitCode), isError = true)
+            val base = if (ranOutOfSpace()) StorageSpace.outOfSpaceMessage()
+                else L.x11.desktopManager.failedExitExitcodeCheckTheLog(result.exitCode)
+            val detail = extractErrorSummary(_state.value.log)
+            report(if (detail != null) "$base\n$detail" else base, isError = true)
         } else {
             appendLog(L.common.done)
         }
@@ -785,8 +823,26 @@ object X11DesktopManager {
         val wrapped = "( $command ) < /dev/null 2>&1"
         val r = if (asRoot) ChrootSetup.asRoot(appContext, install, wrapped, timeoutMs = timeoutSeconds * 1000, onLine = onLine)
         else ChrootSetup.asUser(appContext, install, wrapped, timeoutMs = timeoutSeconds * 1000, onLine = onLine)
-        if (!r.ok) report(if (ranOutOfSpace()) StorageSpace.outOfSpaceMessage() else L.x11.desktopManager.failedExitExitcodeCheckTheLog2(r.exitCode), isError = true)
-        else appendLog(L.common.done)
+        if (!r.ok) {
+            val base = if (ranOutOfSpace()) StorageSpace.outOfSpaceMessage()
+                else L.x11.desktopManager.failedExitExitcodeCheckTheLog2(r.exitCode)
+            val detail = extractErrorSummary(_state.value.log)
+            report(if (detail != null) "$base\n$detail" else base, isError = true)
+        } else appendLog(L.common.done)
+    }
+
+    /** Extracts the most informative apt/dpkg/error line from the task log so the card shows why it failed. */
+    internal fun extractErrorSummary(log: List<String>): String? {
+        val candidates = log.asReversed().map { it.trim() }.filter { it.isNotEmpty() }
+        return candidates.firstOrNull { line ->
+            line.startsWith("E:") ||
+                line.startsWith("dpkg:") ||
+                line.startsWith("ERROR:") ||
+                line.startsWith("Err:") ||
+                line.contains("unmet dependencies", ignoreCase = true) ||
+                line.contains("conflicts with", ignoreCase = true) ||
+                line.contains("Could not resolve", ignoreCase = true)
+        }?.take(220)
     }
 
     /** The step's output says the storage is full (apt checks free space itself before it downloads). */

@@ -33,6 +33,8 @@ object SmartTurnScorer {
         "और", "या", "लेकिन", "मतलब", "रुको", "फिर", "तो", "क्योंकि", "अगर", "कि", "में", "का", "के"
     )
 
+    private val WHITESPACE_REGEX = Regex("""\s+""")
+
     fun score(partialTranscript: String, silenceMs: Long, baseEndSilenceMs: Long = 520L): TurnDecision {
         val text = partialTranscript.trim()
         if (text.isEmpty()) {
@@ -43,7 +45,7 @@ object SmartTurnScorer {
         val hasContinuationPunct = text.endsWith("...") || text.endsWith("…") || lastChar == ',' || lastChar == ':' || lastChar == ';' || lastChar == '-'
         val hasTerminalPunct = !hasContinuationPunct && (lastChar == '.' || lastChar == '?' || lastChar == '!' || lastChar == '।')
 
-        val words = text.split(Regex("""\s+""")).filter { it.isNotBlank() }
+        val words = text.split(WHITESPACE_REGEX).filter { it.isNotBlank() }
         val lastWord = words.lastOrNull()
             ?.lowercase(Locale.US)
             ?.trim { it == ',' || it == '.' || it == '?' || it == '!' || it == ':' || it == ';' }

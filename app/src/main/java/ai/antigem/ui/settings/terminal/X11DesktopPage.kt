@@ -115,6 +115,15 @@ private fun AutomationAndPreviewCard(state: X11.State) {
         if (X11.isProBuild && state.app == null) {
             Hint("AntiGem Pro runs side-by-side without sharedUserId. Install official Termux:X11 (com.termux.x11) + termux-x11-nightly to unlock Start XFCE.")
         }
+        if (missing.isNotEmpty()) {
+            Button(
+                onClick = X11::installAutomationDeps,
+                enabled = state.ready && state.task == null,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Install Automation Deps (${missing.joinToString(", ")})", maxLines = 1)
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = { ai.antigem.data.pro.DesktopPreviewState.setVisible(!preview.visible) },
@@ -130,6 +139,7 @@ private fun AutomationAndPreviewCard(state: X11.State) {
                 Text("Open X11", maxLines = 1)
             }
         }
+        TaskOutput(state, Task.AUTOMATION)
     }
 }
 

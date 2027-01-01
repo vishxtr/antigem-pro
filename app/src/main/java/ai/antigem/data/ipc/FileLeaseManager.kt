@@ -60,6 +60,22 @@ object FileLeaseManager {
         return result
     }
 
+    /** Extends an active lease held by [owner] so long-running agents do not lose locks mid-edit. */
+    fun renew(
+        path: String,
+        owner: String,
+        ttlMs: Long = DEFAULT_TTL_MS,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean = synchronized(lock) {
+        pruneExpiredLocked(nowMs)
+        val key = normalize(path)
+        val existing = leases[key] ?: return false
+        if (existing.owner != owner.trim()) return false
+        val clampedTtl = ttlMs.coerceIn(5_000L, 60 * 60 * 1000L)
+        leases[key] = existing.copy(expiresAt = nowMs + clampedTtl)
+        true
+    }
+
     fun release(path: String, owner: String): Boolean {
         val key = normalize(path)
         val cleanOwner = owner.trim()

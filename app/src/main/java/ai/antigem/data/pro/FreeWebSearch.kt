@@ -199,12 +199,17 @@ object FreeWebSearch {
                 if (jina.isNotBlank()) jina.take(maxChars).trimEnd() else distilled
             }
         }
-        if (text.isNotBlank()) {
+        val sanitized = if (text.isNotBlank()) {
+            TaintFirewall.inspectUntrustedText(text, TaintFirewall.TrustLevel.UNTRUSTED_WEB).sanitized
+        } else {
+            text
+        }
+        if (sanitized.isNotBlank()) {
             synchronized(lock) {
-                pageCache[cacheKey] = CachedValue(text, nowMs + PAGE_TTL_MS)
+                pageCache[cacheKey] = CachedValue(sanitized, nowMs + PAGE_TTL_MS)
             }
         }
-        return text
+        return sanitized
     }
 
     /** One-shot parallel research: search + fetch top 3 pages concurrently + compact cited digest. */

@@ -194,10 +194,13 @@ object ProEventBus {
         return publish(cleanTopic, payload, source)
     }
 
-    fun recent(limit: Int = 20, topicPrefix: String = ""): List<Event> {
+    fun recent(limit: Int = 20, topicPrefix: String = "", sinceSeq: Long = 0L): List<Event> {
         val current = _snapshot.value
         val p = topicPrefix.trim().lowercase()
-        val filtered = if (p.isEmpty()) current else current.filter { it.topic.lowercase().startsWith(p) }
+        val filtered = current.filter { ev ->
+            (sinceSeq <= 0L || ev.seq > sinceSeq) &&
+                (p.isEmpty() || ev.topic.lowercase().startsWith(p))
+        }
         return filtered.takeLast(limit.coerceIn(1, MAX_HISTORY))
     }
 

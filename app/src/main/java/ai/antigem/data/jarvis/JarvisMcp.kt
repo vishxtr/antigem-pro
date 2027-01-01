@@ -731,6 +731,51 @@ object JarvisMcp {
             "Inspect or reset AgentLoopGuard spin-loop detector status and FreeWebSearch cache stats.",
             emptyList(),
             "reset" to prop("boolean", "true = clear loop history")))
+        // ---- v54: Task DAG, Macro Replay, Bi-Temporal Memory & Traces
+        put(tool("task_create",
+            "Create a task node in the offline Task DAG (.beads/issues.jsonl) with optional blocker IDs.",
+            listOf("title"),
+            "title" to prop("string", "Short task title"),
+            "body" to prop("string", "Optional details"),
+            "parent_id" to prop("string", "Optional parent epic ID"),
+            "blocked_by" to prop("string", "Optional comma-separated blocker task IDs")))
+        put(tool("task_ready",
+            "List open tasks whose blockers are all done, or show the full task tree.",
+            emptyList(),
+            "tree" to prop("boolean", "true = include full indented tree summary")))
+        put(tool("task_done",
+            "Mark a Task DAG node as done (or in_progress/open).",
+            listOf("id"),
+            "id" to prop("string", "Task ID (e.g. bd-a1b2c3)"),
+            "status" to prop("string", "Status (default done)", listOf("open", "in_progress", "done"))))
+        put(tool("macro_list",
+            "List saved UI automation macros with success/fail health.",
+            emptyList()))
+        put(tool("macro_tutorial",
+            "Format a safe step-by-step Tutorial walkthrough for a saved macro.",
+            listOf("id"),
+            "id" to prop("string", "Macro ID")))
+        put(tool("mem_assert",
+            "Assert a bi-temporal fact (entity, relation, value) into the local knowledge graph, superseding any prior conflicting value.",
+            listOf("entity", "relation", "value"),
+            "entity" to prop("string", "Entity name"),
+            "relation" to prop("string", "Relation key"),
+            "value" to prop("string", "Fact value")))
+        put(tool("fix_record",
+            "Record a solved bug/fix entry (symptom, root cause, fix) for instant future recall.",
+            listOf("symptom", "fix"),
+            "symptom" to prop("string", "Error or symptom"),
+            "root_cause" to prop("string", "Root cause"),
+            "fix" to prop("string", "Working fix"),
+            "tags" to prop("string", "Optional comma-separated tags")))
+        put(tool("fix_find",
+            "Search previously recorded bug fixes in local memory.",
+            listOf("query"),
+            "query" to prop("string", "Error or keyword query"),
+            "limit" to prop("integer", "Max results (default 5)")))
+        put(tool("trace_summary",
+            "Return live on-device p50/p95 latency summary from AgentTraceStore.",
+            emptyList()))
         // ---- permissions
         put(tool("jarvis_list_permissions",
             "Requests waiting for approval in the chats Jarvis can reach (the Jarvis chat, tasks, chats it drives, and the chat on screen), with the exact action and a risk level.",
@@ -851,6 +896,8 @@ object JarvisMcp {
         // the voice chat only talks while the phone is locked (anyone holding it can talk to Jarvis)
         if (!textChat && name !in TALK_ONLY && JarvisController.phoneLocked()) return error(LOCKED)
         friendlyStatus(name, args)?.let { if (textChat) JarvisManagers.setStatus(caller, it) else JarvisController.postStatus(it, explicit = false) }
+        val toolStartNs = System.nanoTime()
+        var toolOk = true
         return try {
             when (name) {
                 "jarvis_speak" -> {
@@ -1649,10 +1696,131 @@ object JarvisMcp {
                             .put("web_cache", ai.antigem.data.pro.FreeWebSearch.cacheStats())
                     )
                 }
-                else -> error("Unknown tool $name")
+                "task_create" -> {
+                    val title = args.optString("title").trim()
+                    if (title.isEmpty()) return error("Missing 'title' parameter.")
+                    val blockedBy = args.optString("blocked_by")
+                        .split(',')
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                    val node = ai.antigem.data.pro.TaskDagStore.create(
+                        title = title,
+                        body = args.optString("body"),
+                        parentId = args.optString("parent_id").ifBlank { null },
+                        blockedBy = blockedBy
+                    )
+                    json(JSONObject().put("id", node.id).put("title", node.title).put("status", node.status.id))
+                }
+                "task_ready" -> {
+                    val ready = ai.antigem.data.pro.TaskDagStore.ready()
+                    val arr = org.json.JSONArray()
+                    ready.forEach { n ->
+                        arr.put(JSONObject().put("id", n.id).put("title", n.title).put("status", n.status.id))
+                    }
+                    val out = JSONObject().put("count", arr.length()).put("ready", arr)
+                    if (args.optBoolean("tree", false)) {
+                        out.put("tree", ai.antigem.data.pro.TaskDagStore.treeSummary())
+                    }
+                    json(out)
+                }
+                "task_done" -> {
+                    val id = args.optString("id").trim()
+                    if (id.isEmpty()) return error("Missing 'id' parameter.")
+                    val status = ai.antigem.data.pro.TaskDagStore.Status.fromId(args.optString("status", "done"))
+                    val updated = ai.antigem.data.pro.TaskDagStore.setStatus(id, status)
+                        ?: return error("Task '$id' not found.")
+                    json(JSONObject().put("id", updated.id).put("status", updated.status.id).put("title", updated.title))
+                }
+                "macro_list" -> {
+                    val arr = org.json.JSONArray()
+                    ai.antigem.data.pro.MacroReplayStore.list().forEach { m ->
+                        arr.put(
+                            JSONObject()
+                                .put("id", m.id)
+                                .put("title", m.title)
+                                .put("package", m.packageName)
+                                .put("steps", m.steps.size)
+                                .put("healthy", m.isHealthy)
+                                .put("success_count", m.successCount)
+                                .put("fail_count", m.failCount)
+                        )
+                    }
+                    json(JSONObject().put("count", arr.length()).put("macros", arr))
+                }
+                "macro_tutorial" -> {
+                    val id = args.optString("id").trim()
+                    if (id.isEmpty()) return error("Missing 'id' parameter.")
+                    text(ai.antigem.data.pro.MacroReplayStore.buildTutorialGuide(id))
+                }
+                "mem_assert" -> {
+                    val entity = args.optString("entity").trim()
+                    val relation = args.optString("relation").trim()
+                    val value = args.optString("value").trim()
+                    if (entity.isEmpty() || relation.isEmpty() || value.isEmpty()) {
+                        return error("Missing 'entity', 'relation', or 'value'.")
+                    }
+                    val edge = ai.antigem.data.pro.TemporalMemoryGraph.assertFact(entity, relation, value, source = "jarvis")
+                    json(JSONObject().put("id", edge.id).put("entity", edge.entity).put("relation", edge.relation).put("value", edge.value))
+                }
+                "fix_record" -> {
+                    val symptom = args.optString("symptom").trim()
+                    val fix = args.optString("fix").trim()
+                    if (symptom.isEmpty() || fix.isEmpty()) return error("Missing 'symptom' or 'fix'.")
+                    val entry = ai.antigem.data.pro.TemporalMemoryGraph.recordFix(
+                        symptom = symptom,
+                        rootCause = args.optString("root_cause"),
+                        fix = fix,
+                        tags = args.optString("tags")
+                    )
+                    json(JSONObject().put("id", entry.id).put("symptom", entry.symptom).put("tags", entry.tags))
+                }
+                "fix_find" -> {
+                    val q = args.optString("query").trim()
+                    val cap = args.optInt("limit", 5).coerceIn(1, 20)
+                    val arr = org.json.JSONArray()
+                    ai.antigem.data.pro.TemporalMemoryGraph.findFixes(q, cap).forEach { f ->
+                        arr.put(
+                            JSONObject()
+                                .put("id", f.id)
+                                .put("symptom", f.symptom)
+                                .put("root_cause", f.rootCause)
+                                .put("fix", f.fix)
+                                .put("tags", f.tags)
+                        )
+                    }
+                    json(JSONObject().put("count", arr.length()).put("fixes", arr))
+                }
+                "trace_summary" -> {
+                    val s = ai.antigem.data.pro.AgentTraceStore.summarize()
+                    json(
+                        JSONObject()
+                            .put("count", s.count)
+                            .put("error_count", s.errorCount)
+                            .put("p50_total_ms", s.p50TotalMs)
+                            .put("p95_total_ms", s.p95TotalMs)
+                            .put("tokens_in", s.totalTokensIn)
+                            .put("tokens_out", s.totalTokensOut)
+                    )
+                }
+                else -> {
+                    toolOk = false
+                    error("Unknown tool $name")
+                }
             }
         } catch (e: Exception) {
+            toolOk = false
             error("$name failed: ${e.message ?: e.javaClass.simpleName}")
+        } finally {
+            if (name != "trace_summary") {
+                val toolMs = ((System.nanoTime() - toolStartNs) / 1_000_000L).coerceAtLeast(0L)
+                ai.antigem.data.pro.AgentTraceStore.record(
+                    name = "jarvis.tool.$name",
+                    provider = "jarvis",
+                    toolMs = toolMs,
+                    totalMs = toolMs,
+                    ok = toolOk
+                )
+            }
         }
     }
 

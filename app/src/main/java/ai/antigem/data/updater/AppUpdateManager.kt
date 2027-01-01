@@ -20,6 +20,8 @@ import ai.antigem.i18n.L
 
 private const val TAG = "AppUpdateManager"
 private const val DEFAULT_VERSION_URL = "https://raw.githubusercontent.com/antigem/antigem/main/version.json"
+private const val PRO_RELEASES_API = "https://api.github.com/repos/vishxtr/antigem-pro/releases/latest"
+private const val PRO_APK_RAW_BASE = "https://raw.githubusercontent.com/vishxtr/antigem-pro/apk-releases"
 // the updater's prefs (UpdateCheckWorker keeps its "last notified" version there too)
 private const val UPDATE_PREFS = "app_update_prefs"
 // the version_code beta updates were turned on at (on a beta build: the beta's own, kept up to date by offNoticeDue)
@@ -114,9 +116,8 @@ class AppUpdateManager(private val context: Context) {
         versionJsonUrl: String = DEFAULT_VERSION_URL,
         forceCheck: Boolean = false
     ): Result<AppUpdateInfo?> = withContext(Dispatchers.IO) {
-        // a debug build is its own app (ai.antidev, debug key): a release APK can't install over it, so it never checks.
-        // AntiGem Pro (ai.antipro) is a custom fork and must never prompt to install upstream antigem/antigem releases.
-        if (BuildConfig.APPLICATION_ID == "ai.antipro") return@withContext Result.success(null)
+        // AntiGem Pro (ai.antipro) checks vishxtr/antigem-pro releases (never upstream antigem/antigem).
+        if (BuildConfig.APPLICATION_ID == "ai.antipro") return@withContext checkForProUpdates()
         if (BuildConfig.DEBUG) return@withContext Result.failure(Exception("Update checks are off in debug builds."))
         try {
             val request = Request.Builder()
@@ -197,6 +198,67 @@ class AppUpdateManager(private val context: Context) {
         val betaCode = beta.optInt("version_code", 0)
         val betaName = beta.optString("version_name", "")
         return if (betaCode > stable.code && betaName.isNotBlank()) RemoteRelease(betaCode, betaName, changelogOf(beta), critical) else stable
+    }
+
+    private suspend fun checkForProUpdates(apiUrl: String = PRO_RELEASES_API): Result<AppUpdateInfo?> =
+        withContext(Dispatchers.IO) {
+            try {
+                val request = Request.Builder()
+                    .url(apiUrl)
+                    .header("User-Agent", "AntiGemPro-Updater/${BuildConfig.VERSION_NAME}")
+                    .header("Accept", "application/vnd.github+json")
+                    .header("Cache-Control", "no-cache")
+                    .build()
+                httpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        return@withContext Result.failure(Exception("Pro update check failed: HTTP ${response.code}"))
+                    }
+                    val json = JSONObject(response.body?.string().orEmpty())
+                    val tag = json.optString("tag_name").trim()
+                    val remoteNum = parseProReleaseNumber(tag) ?: return@withContext Result.success(null)
+                    val currentNum = parseProReleaseNumber(BuildConfig.VERSION_NAME) ?: BuildConfig.VERSION_CODE
+                    if (remoteNum <= currentNum) return@withContext Result.success(null)
+                    val assets = json.optJSONArray("assets")
+                    val assetUrl = if (assets != null) {
+                        (0 until assets.length())
+                            .map { assets.getJSONObject(it) }
+                            .firstOrNull { it.optString("name").endsWith("-arm64-v8a.apk") }
+                            ?.optString("browser_download_url")
+                            ?.takeIf { it.isNotBlank() }
+                    } else null
+                    val downloadUrl = assetUrl ?: "$PRO_APK_RAW_BASE/antigem-pro-$tag-arm64-v8a.apk"
+                    if (!isPublished(downloadUrl)) return@withContext Result.success(null)
+                    val bodyLines = json.optString("body")
+                        .lines()
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                        .take(12)
+                        .ifEmpty { listOf("AntiGem Pro $tag") }
+                    Result.success(
+                        AppUpdateInfo(
+                            versionCode = remoteNum,
+                            versionName = tag.removePrefix("v"),
+                            currentVersionCode = currentNum,
+                            currentVersionName = BuildConfig.VERSION_NAME,
+                            downloadUrl = downloadUrl,
+                            changelog = bodyLines,
+                            isCritical = false
+                        )
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Pro update check failed: ${e.message}", e)
+                Result.failure(e)
+            }
+        }
+
+    companion object {
+        /** Extracts the monotonic `antipro.N` build number from a tag/version like `v3.0.0-antipro.54`. */
+        internal fun parseProReleaseNumber(versionOrTag: String?): Int? {
+            val raw = versionOrTag?.trim().orEmpty()
+            val match = Regex("""antipro\.(\d+)""").find(raw) ?: return null
+            return match.groupValues[1].toIntOrNull()
+        }
     }
 
     private fun changelogOf(json: JSONObject): List<String> = when (val raw = json.opt("changelog")) {

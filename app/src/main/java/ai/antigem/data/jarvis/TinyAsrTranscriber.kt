@@ -57,13 +57,20 @@ class TinyAsrTranscriber(
         const val MIN_UTTERANCE_SAMPLES = SAMPLE_RATE_HZ / 4 // 250 ms
         const val MAX_UTTERANCE_SAMPLES = SAMPLE_RATE_HZ * 25 // 25 s bounded RAM
 
-        /** Adaptive end-of-turn silence: snappier for short commands (<1.2 s), patient for longer speech. */
-        fun effectiveEndSilenceMs(utteranceSamples: Int): Long {
+        /** Adaptive end-of-turn silence: snappier for short commands (<1.2 s), patient for longer speech & SmartTurn continuation cues. */
+        fun effectiveEndSilenceMs(utteranceSamples: Int, lastTranscript: String = ""): Long {
             val hw = ai.antigem.data.pro.HardwareControlStore.current()
-            return if (utteranceSamples < SHORT_UTTERANCE_THRESHOLD_SAMPLES) {
+            val base = if (utteranceSamples < SHORT_UTTERANCE_THRESHOLD_SAMPLES) {
                 hw.shortTurnSilenceMs
             } else {
                 hw.longTurnSilenceMs
+            }
+            if (lastTranscript.isBlank()) return base
+            val decision = ai.antigem.data.pro.SmartTurnScorer.score(lastTranscript, silenceMs = base, baseEndSilenceMs = base)
+            return if (decision.verdict == ai.antigem.data.pro.SmartTurnScorer.TurnVerdict.WAIT_MORE) {
+                base + decision.recommendedExtraWaitMs
+            } else {
+                base
             }
         }
 
@@ -239,16 +246,27 @@ class TinyAsrTranscriber(
         decodeChannel = channel
         running.set(true)
 
+        var lastPartialText = ""
         // Dedicated decode worker so AudioRecord.read() never stalls or drops follow-up syllables.
         decodeJob = scope.launch(Dispatchers.Default) {
             for (pcm in channel) {
                 if (!running.get()) break
+                val startNs = System.nanoTime()
                 val text = TinyAsrJni.transcribePcm(
                     modelFile = modelFile,
                     pcm16k = pcm,
                     nThreads = status.recommendedThreads
                 )
+                val sttMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(0L)
+                ai.antigem.data.pro.AgentTraceStore.record(
+                    name = "voice.tinyasr.decode",
+                    provider = "tinyasr",
+                    sttMs = sttMs,
+                    totalMs = sttMs,
+                    ok = !text.isNullOrBlank()
+                )
                 if (!text.isNullOrBlank()) {
+                    lastPartialText = text
                     this@TinyAsrTranscriber.onPartial(text)
                     this@TinyAsrTranscriber.onFinal(text)
                 }
@@ -322,18 +340,20 @@ class TinyAsrTranscriber(
                     }
 
                     val reachedMax = utteranceLen >= MAX_UTTERANCE_SAMPLES
-                    val reachedEnd = heardSpeech && silenceMs >= effectiveEndSilenceMs(utteranceLen)
+                    val reachedEnd = heardSpeech && silenceMs >= effectiveEndSilenceMs(utteranceLen, lastPartialText)
                     if ((reachedEnd || reachedMax) && utteranceLen >= MIN_UTTERANCE_SAMPLES) {
                         val pcm = utterance.copyOf(utteranceLen)
                         utteranceLen = 0
                         heardSpeech = false
                         silenceMs = 0L
+                        lastPartialText = ""
                         preRoll.clear()
                         channel.trySend(pcm)
                     } else if (reachedEnd) {
                         utteranceLen = 0
                         heardSpeech = false
                         silenceMs = 0L
+                        lastPartialText = ""
                         preRoll.clear()
                     }
                 }
@@ -378,14 +398,14 @@ class TinyAsrTranscriber(
     }
 
     private fun releaseHardware() {
-        runCatching { audioRecord?.stop() }.let { }
-        runCatching { audioRecord?.release() }.let { }
+        runCatching { audioRecord?.stop() }
+        runCatching { audioRecord?.release() }
         audioRecord = null
-        runCatching { aec?.release() }.let { }
+        runCatching { aec?.release() }
         aec = null
-        runCatching { ns?.release() }.let { }
+        runCatching { ns?.release() }
         ns = null
-        runCatching { agc?.release() }.let { }
+        runCatching { agc?.release() }
         agc = null
     }
 }
