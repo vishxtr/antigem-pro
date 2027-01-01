@@ -546,8 +546,20 @@ object LocalEnvironmentManager {
         }
     }
 
-    /** AntiGem's Termux:API companion app: this app's package name + ".api", sharing its UID (sharedUserId). */
-    fun termuxApiAppPackage(context: Context): String = "${context.packageName}.api"
+    /** Companion Termux:API package: checks `${packageName}.api`, official `com.termux.api`, and `ai.antigem.api` on Pro builds. */
+    fun termuxApiAppPackage(context: Context): String {
+        val own = "${context.packageName}.api"
+        if (context.packageName == "ai.antigem") return own
+        val candidates = listOf(own, "com.termux.api", "ai.antigem.api").distinct()
+        return candidates.firstOrNull { pkg ->
+            try {
+                context.packageManager.getPackageInfo(pkg, 0)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        } ?: "com.termux.api"
+    }
 
     fun isTermuxApiAppInstalled(context: Context): Boolean = try {
         context.packageManager.getPackageInfo(termuxApiAppPackage(context), 0)

@@ -57,8 +57,12 @@ object X11DesktopManager {
 
     /** AntiGem's Termux:X11: this app's package name + ".x11". */
     const val X11_PACKAGE = "${BuildConfig.APPLICATION_ID}.x11"
+    const val OFFICIAL_X11_PACKAGE = "com.termux.x11"
+    const val UPSTREAM_X11_PACKAGE = "ai.antigem.x11"
     const val COMPANION_ANTIGEM = "antigem-termux-x11"
     const val COMPANION_OFFICIAL = "termux-x11-nightly"
+    private const val OFFICIAL_RELEASES_PAGE = "https://github.com/termux/termux-x11/releases/latest"
+    val isProBuild: Boolean get() = BuildConfig.APPLICATION_ID != "ai.antigem"
 
     private const val FORK_REPO = "antigem/termux-x11"
     const val FORK_RELEASES_PAGE = "https://github.com/$FORK_REPO/releases/latest"
@@ -114,7 +118,8 @@ object X11DesktopManager {
         /** Shares AntiGem's UID (and so its process): AntiGem's own build on the Shared UID build. */
         val sameProcess: Boolean,
         /** Signed with AntiGem's key (AntiGem's build); otherwise the official one. */
-        val antigemBuild: Boolean
+        val antigemBuild: Boolean,
+        val packageName: String = X11_PACKAGE
     )
 
     data class State(
@@ -141,13 +146,18 @@ object X11DesktopManager {
         val message: String? = null,
         val isError: Boolean = false
     ) {
-        /** The companion package whose loader starts AntiGem's Termux:X11. */
-        val neededCompanion: String get() = COMPANION_ANTIGEM
+        /** The companion package matching the installed Termux:X11 build. */
+        val neededCompanion: String
+            get() = if (isProBuild && app?.packageName != UPSTREAM_X11_PACKAGE && app?.packageName != X11_PACKAGE) {
+                COMPANION_OFFICIAL
+            } else {
+                COMPANION_ANTIGEM
+            }
 
-        /** Only AntiGem's Termux:X11, sharing AntiGem's UID, runs inside AntiGem. */
-        val appOk: Boolean get() = app?.sameProcess == true
+        /** On upstream ai.antigem requires sameProcess; on side-by-side ai.antipro also accepts official com.termux.x11. */
+        val appOk: Boolean get() = app?.sameProcess == true || (isProBuild && app != null)
         /** The chroot needs no companion: the app starts the X server itself. */
-        val companionOk: Boolean get() = chroot || companion == neededCompanion
+        val companionOk: Boolean get() = chroot || companion == neededCompanion || (isProBuild && companion != null)
         val desktopOk: Boolean get() = desktop in installedDesktops && dbusInstalled
         val canStart: Boolean get() = appOk && companionOk && desktopOk
     }
@@ -324,16 +334,25 @@ object X11DesktopManager {
 
     private fun readAppInfo(ctx: Context): AppInfo? {
         val pm = ctx.packageManager
-        val info = try {
-            pm.getPackageInfo(X11_PACKAGE, 0)
-        } catch (_: PackageManager.NameNotFoundException) {
-            return null
+        val candidates = if (isProBuild) {
+            listOf(X11_PACKAGE, OFFICIAL_X11_PACKAGE, UPSTREAM_X11_PACKAGE).distinct()
+        } else {
+            listOf(X11_PACKAGE)
         }
-        return AppInfo(
-            versionName = info.versionName,
-            sameProcess = info.applicationInfo?.uid == Process.myUid(),
-            antigemBuild = pm.checkSignatures(ctx.packageName, X11_PACKAGE) == PackageManager.SIGNATURE_MATCH
-        )
+        for (pkg in candidates) {
+            val info = try {
+                pm.getPackageInfo(pkg, 0)
+            } catch (_: PackageManager.NameNotFoundException) {
+                continue
+            }
+            return AppInfo(
+                versionName = info.versionName,
+                sameProcess = info.applicationInfo?.uid == Process.myUid(),
+                antigemBuild = pm.checkSignatures(ctx.packageName, pkg) == PackageManager.SIGNATURE_MATCH,
+                packageName = pkg
+            )
+        }
+        return null
     }
 
     /**
@@ -349,8 +368,25 @@ object X11DesktopManager {
 
     // ---------------- step 1: the Termux:X11 app ----------------
 
-    /** Downloads AntiGem's Termux:X11 build and opens the system installer. */
+    /**
+     * Downloads AntiGem's Termux:X11 build on upstream `ai.antigem`, or opens the official
+     * `termux/termux-x11` releases page on side-by-side `ai.antipro` (no sharedUserId).
+     */
     fun installApp() = runTask(Task.APP) {
+        if (isProBuild) {
+            appendLog("AntiGem Pro (ai.antipro) runs side-by-side without sharedUserId.")
+            appendLog("Opening official Termux:X11 releases (install app-universal-debug.apk):")
+            appendLog(OFFICIAL_RELEASES_PAGE)
+            withContext(Dispatchers.Main) {
+                runCatching {
+                    appContext.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse(OFFICIAL_RELEASES_PAGE))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }
+            }
+            return@runTask
+        }
         val url = FORK_APK_URL
         appendLog(L.x11.desktopManager.downloadingAntigemsTermuxX11Build)
         appendLog(url)
@@ -367,11 +403,12 @@ object X11DesktopManager {
         }
     }
 
-    /** Opens the system uninstall dialog for Termux:X11 (needed to switch between the official and AntiGem builds). */
+    /** Opens the system uninstall dialog for the detected Termux:X11 build. */
     fun uninstallApp(context: Context) {
+        val pkg = _state.value.app?.packageName ?: X11_PACKAGE
         runCatching {
             context.startActivity(
-                Intent(Intent.ACTION_DELETE, Uri.parse("package:$X11_PACKAGE")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         }.onFailure { report(L.x11.desktopManager.couldNotOpenTheUninstallDialog(it.message), isError = true) }
     }
@@ -384,6 +421,12 @@ object X11DesktopManager {
             return@runTask
         }
         val enableRepo = "apt-get update && apt-get install -y $KEEP_CONFIGS x11-repo && apt-get update"
+        val wantOfficial = _state.value.neededCompanion == COMPANION_OFFICIAL
+        if (wantOfficial) {
+            val command = "$enableRepo && apt-get install -y $KEEP_CONFIGS $COMPANION_OFFICIAL"
+            shellTask(L.settings.terminal.installing(COMPANION_OFFICIAL), command, 1800)
+            return@runTask
+        }
         val deb = File(LocalEnvironmentManager.getTmpDir(appContext), "$COMPANION_ANTIGEM.deb")
         appendLog(L.x11.desktopManager.findingTheLatestCompanionAntigemPackage(COMPANION_ANTIGEM))
         val url = latestForkDebUrl()
@@ -655,7 +698,8 @@ object X11DesktopManager {
     }
 
     fun open(context: Context) {
-        val intent = context.packageManager.getLaunchIntentForPackage(X11_PACKAGE)
+        val pkg = _state.value.app?.packageName ?: X11_PACKAGE
+        val intent = context.packageManager.getLaunchIntentForPackage(pkg)
         if (intent == null) {
             report(L.x11.desktopManager.termuxX11IsNotInstalled, isError = true)
             return
@@ -668,9 +712,10 @@ object X11DesktopManager {
     fun stop(context: Context) = scope.launch {
         stopRequested = true
         try {
+            val pkg = _state.value.app?.packageName ?: X11_PACKAGE
             runCatching {
-                // the fork's own action name (its Java code keeps com.termux.x11), sent to its package ai.antigem.x11
-                context.sendBroadcast(Intent("com.termux.x11.ACTION_STOP").setPackage(X11_PACKAGE))
+                // the fork and official builds both keep the com.termux.x11.ACTION_STOP action name
+                context.sendBroadcast(Intent("com.termux.x11.ACTION_STOP").setPackage(pkg))
             }
             // SIGTERM (not SIGKILL) so the X server removes its lock file and socket
             xServerPids().forEach { pid -> runCatching { Os.kill(pid, OsConstants.SIGTERM) } }

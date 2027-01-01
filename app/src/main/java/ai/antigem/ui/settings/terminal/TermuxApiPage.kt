@@ -160,7 +160,12 @@ internal fun TermuxApiPage(terminal: TerminalSettingsState, open: (SettingsSecti
             Text(installationStatus(available?.app))
             Hint(L.settings.shell.apiPermissions(api))
             if (available?.app == false) SearchableSetting(SettingsSection.TERMUX_API, L.settings.dialog.getTheApp) {
-                DownloadLink(L.settings.dialog.getTheApp, "https://github.com/antigem/termux-api/releases")
+                val url = if (ai.antigem.BuildConfig.APPLICATION_ID != "ai.antigem") {
+                    "https://github.com/termux/termux-api/releases/latest"
+                } else {
+                    "https://github.com/antigem/termux-api/releases"
+                }
+                DownloadLink(L.settings.dialog.getTheApp, url)
             }
         }
     }

@@ -53,6 +53,18 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
 
+    <!-- Android 11+/15 package visibility for Termux:X11, Termux:API, Shizuku & Termux detection -->
+    <queries>
+        <package android:name="com.termux.x11" />
+        <package android:name="ai.antigem.x11" />
+        <package android:name="ai.antipro.x11" />
+        <package android:name="com.termux.api" />
+        <package android:name="ai.antigem.api" />
+        <package android:name="ai.antipro.api" />
+        <package android:name="moe.shizuku.privileged.api" />
+        <package android:name="com.termux" />
+    </queries>
+
     <application
         android:name=".AntiGemApplication"
         android:allowBackup="false"

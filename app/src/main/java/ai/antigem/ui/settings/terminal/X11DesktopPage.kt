@@ -81,9 +81,55 @@ internal fun X11DesktopPage(prefs: AuthPreferences, open: (SettingsSection) -> U
         if (!state.chroot) DisplayCommand(state)
         DesktopChoice(state)
         if (!state.running && !state.canStart) DesktopControls(state)
+        AutomationAndPreviewCard(state)
         BrowserChoice(state)
         ChildProcessHelp(open, x11 = true, enabled = state.ready && state.task == null)
         ManualSetup(state)
+    }
+}
+
+@Composable
+private fun AutomationAndPreviewCard(state: X11.State) {
+    val context = LocalContext.current
+    val preview by ai.antigem.data.pro.DesktopPreviewState.state.collectAsState()
+    val binDir = remember(context) { ai.antigem.data.local.LocalEnvironmentManager.getBinDir(context) }
+    val hasXdotool = remember(state.ready, state.running) { java.io.File(binDir, "xdotool").exists() }
+    val hasShot = remember(state.ready, state.running) {
+        java.io.File(binDir, "scrot").exists() || java.io.File(binDir, "maim").exists()
+    }
+    val hasDbus = state.dbusInstalled
+    val missing = buildList {
+        if (!hasXdotool) add("xdotool")
+        if (!hasShot) add("scrot")
+        if (!hasDbus) add("dbus")
+    }
+    ConnectionCard {
+        Text("Agent Desktop Control (AT-SPI2) & Mini Preview", style = MaterialTheme.typography.titleMedium)
+        val pkgNote = state.app?.packageName?.let { "X11 app: $it" } ?: "X11 app: not detected"
+        Text(
+            if (missing.isEmpty()) "Ready · $pkgNote · xdotool/scrot/dbus OK"
+            else "Missing: ${missing.joinToString(", ")} · $pkgNote",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (X11.isProBuild && state.app == null) {
+            Hint("AntiGem Pro runs side-by-side without sharedUserId. Install official Termux:X11 (com.termux.x11) + termux-x11-nightly to unlock Start XFCE.")
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { ai.antigem.data.pro.DesktopPreviewState.setVisible(!preview.visible) },
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(if (preview.visible) "Hide Mini" else "Show Mini", maxLines = 1)
+            }
+            Button(
+                onClick = { X11.open(context) },
+                enabled = state.app != null,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Open X11", maxLines = 1)
+            }
+        }
     }
 }
 

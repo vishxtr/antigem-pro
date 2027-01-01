@@ -64,7 +64,12 @@ internal class ChrootBuildDownload : androidx.lifecycle.ViewModel() {
     var pending by mutableStateOf<File?>(null)
 }
 
-private const val RELEASES_PAGE = "https://github.com/antigem/antigem/releases/latest"
+private val RELEASES_PAGE: String
+    get() = if (ai.antigem.BuildConfig.APPLICATION_ID != "ai.antigem") {
+        "https://github.com/vishxtr/antigem-pro/releases/latest"
+    } else {
+        "https://github.com/antigem/antigem/releases/latest"
+    }
 
 /**
  * The normal build has no Linux bridge, which the Ubuntu chroot runs: instead of the chroot setup, this page downloads
