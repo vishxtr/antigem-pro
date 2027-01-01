@@ -592,6 +592,59 @@ object UnixIpcServer {
                         .put("element_count", s.elementCount)
                 }
 
+                "guard_profile" -> {
+                    val requested = req.optString("profile").trim()
+                    if (requested.isNotEmpty()) {
+                        ai.antigem.data.guard.AntiproGuardEngine.setProfile(
+                            ai.antigem.data.guard.CapabilityProfile.fromId(requested)
+                        )
+                    }
+                    val active = ai.antigem.data.guard.AntiproGuardEngine.activeProfile.value
+                    JSONObject()
+                        .put("ok", true)
+                        .put("profile", active.id)
+                        .put("label", active.label)
+                        .put("pending", ai.antigem.data.guard.PendingApprovalQueue.count())
+                }
+
+                "guard_audit" -> {
+                    val limit = req.optInt("limit", 20).coerceIn(1, 100)
+                    val arr = JSONArray()
+                    ai.antigem.data.guard.GuardAuditLog.recent(limit).forEach { r ->
+                        arr.put(
+                            JSONObject()
+                                .put("ts", r.tsMs)
+                                .put("request_id", r.requestId)
+                                .put("session_id", r.sessionId)
+                                .put("profile", r.profile)
+                                .put("kind", r.verdictKind)
+                                .put("risk", r.riskLevel)
+                                .put("summary", r.summary)
+                        )
+                    }
+                    JSONObject().put("ok", true).put("records", arr)
+                }
+
+                "guard_eval" -> {
+                    val profile = ai.antigem.data.guard.AntiproGuardEngine.activeProfile.value
+                    val cmdStr = req.optString("command").trim()
+                    val cwd = req.optString("cwd").trim()
+                    val inv = ai.antigem.data.guard.ToolInvocation(
+                        requestId = reqId.ifBlank { "ipc-${System.currentTimeMillis()}" },
+                        sessionId = req.optString("session_id", "ipc"),
+                        agentId = owner,
+                        profileId = profile,
+                        workspaceRoot = req.optString("workspace_root"),
+                        tool = ai.antigem.data.guard.ToolKind.ShellExec(cmdStr, cwd)
+                    )
+                    when (val v = ai.antigem.data.guard.AntiproGuardEngine.evaluate(inv)) {
+                        ai.antigem.data.guard.Verdict.Allow -> JSONObject().put("ok", true).put("verdict", "allow")
+                        is ai.antigem.data.guard.Verdict.Deny -> JSONObject().put("ok", true).put("verdict", "deny").put("code", v.code).put("reason", v.reason)
+                        is ai.antigem.data.guard.Verdict.RequireApproval -> JSONObject().put("ok", true).put("verdict", "require_approval").put("risk", v.riskLevel.label).put("biometric", v.requireBiometric).put("summary", v.summary)
+                        is ai.antigem.data.guard.Verdict.EscalateStall -> JSONObject().put("ok", true).put("verdict", "escalate_stall").put("pattern", v.pattern.id).put("suggestion", v.suggestion)
+                    }
+                }
+
                 else -> JSONObject().put("ok", false).put("error", "Unknown cmd: $cmd")
             }
         }.getOrElse {

@@ -898,6 +898,32 @@ object JarvisMcp {
         friendlyStatus(name, args)?.let { if (textChat) JarvisManagers.setStatus(caller, it) else JarvisController.postStatus(it, explicit = false) }
         val toolStartNs = System.nanoTime()
         var toolOk = true
+        val guardTool: ai.antigem.data.guard.ToolKind? = when (name) {
+            "phone_shell_exec" -> ai.antigem.data.guard.ToolKind.ShellExec(
+                args.optString("command"),
+                args.optString("cwd")
+            )
+            "phone_tap", "phone_type", "phone_app_open", "phone_deep_link", "phone_uninstall" ->
+                ai.antigem.data.guard.ToolKind.AndroidAuto(name, args.optString("package").ifBlank { null })
+            else -> null
+        }
+        val guardInv = guardTool?.let {
+            ai.antigem.data.guard.ToolInvocation(
+                requestId = "j-${System.currentTimeMillis()}",
+                sessionId = caller,
+                agentId = "jarvis",
+                profileId = ai.antigem.data.guard.AntiproGuardEngine.activeProfile.value,
+                workspaceRoot = "",
+                tool = it
+            )
+        }
+        if (guardInv != null) {
+            when (val verdict = ai.antigem.data.guard.AntiproGuardEngine.evaluate(guardInv)) {
+                is ai.antigem.data.guard.Verdict.Deny -> return error("Blocked by antipro-guard (${verdict.code}): ${verdict.reason}")
+                is ai.antigem.data.guard.Verdict.EscalateStall -> return error("Paused by LoopGuard (${verdict.pattern.id}): ${verdict.suggestion}")
+                else -> {}
+            }
+        }
         return try {
             when (name) {
                 "jarvis_speak" -> {
@@ -1811,6 +1837,17 @@ object JarvisMcp {
             toolOk = false
             error("$name failed: ${e.message ?: e.javaClass.simpleName}")
         } finally {
+            if (guardInv != null) {
+                ai.antigem.data.guard.AntiproGuardEngine.observeOutcome(
+                    guardInv,
+                    ai.antigem.data.guard.ToolOutcome(
+                        success = toolOk,
+                        exitCode = if (toolOk) 0 else 1,
+                        errorHash = if (toolOk) null else ai.antigem.data.guard.GuardHash.sha256Hex16(name),
+                        isVerifier = false
+                    )
+                )
+            }
             if (name != "trace_summary") {
                 val toolMs = ((System.nanoTime() - toolStartNs) / 1_000_000L).coerceAtLeast(0L)
                 ai.antigem.data.pro.AgentTraceStore.record(

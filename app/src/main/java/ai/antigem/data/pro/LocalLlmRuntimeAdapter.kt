@@ -56,6 +56,26 @@ object LocalLlmRuntimeAdapter {
             notes = "Optimized Android arm64 edge runtime via Google LiteRT-LM."
         ),
         ModelSpec(
+            id = "gemma-4-e2b-litert",
+            displayName = "Gemma 4 E2B (LiteRT-LM)",
+            backend = Backend.LITERT_LM,
+            fileName = "gemma-4-e2b-litert.task",
+            approxSizeMb = 1500,
+            recommendedMinRamMb = 8192,
+            supportsHindi = true,
+            notes = "Recommended 2026 edge model: lower RAM/TTFT via mmap embeddings + native tool calling."
+        ),
+        ModelSpec(
+            id = "embedding-gemma-2-int8",
+            displayName = "EmbeddingGemma 2 (Local RAG)",
+            backend = Backend.LITERT_LM,
+            fileName = "embedding-gemma-2-int8.tflite",
+            approxSizeMb = 320,
+            recommendedMinRamMb = 4096,
+            supportsHindi = true,
+            notes = "Offline semantic search embeddings for TemporalMemoryGraph & notes (zero cloud API)."
+        ),
+        ModelSpec(
             id = "qwen2.5-3b-q4",
             displayName = "Qwen 2.5 3B Instruct (Q4_K_M)",
             backend = Backend.LLAMA_CPP_CPU,

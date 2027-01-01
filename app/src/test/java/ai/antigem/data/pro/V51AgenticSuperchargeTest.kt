@@ -175,7 +175,7 @@ class V51AgenticSuperchargeTest {
 
             val rt = LocalLlmRuntimeAdapter.inspect(tmp, totalRamMb = 12288)
             assertNotNull(rt.recommendedModel)
-            assertEquals(3, rt.availableModels.size)
+            assertEquals(5, rt.availableModels.size)
             assertFalse(LocalLlmRuntimeAdapter.isModelInstalled(tmp, rt.recommendedModel))
         } finally {
             tmp.deleteRecursively()

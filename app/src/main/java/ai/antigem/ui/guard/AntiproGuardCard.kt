@@ -209,6 +209,20 @@ fun AntiproGuardCard() {
                 }
             }
 
+            // Live NotificationAutoTriage summary (EN + Hinglish + Hindi)
+            val triageCounts = remember(pending.size, stallPair, showAudit) {
+                val list = ai.antigem.data.automation.PhoneAgentNotifications.recent(limit = 40)
+                val u = list.count { it.priority == ai.antigem.data.automation.NotificationAutoTriage.Priority.URGENT }
+                val imp = list.count { it.priority == ai.antigem.data.automation.NotificationAutoTriage.Priority.IMPORTANT }
+                val pr = list.count { it.priority == ai.antigem.data.automation.NotificationAutoTriage.Priority.LOW_PROMO }
+                Triple(u, imp, pr)
+            }
+            Text(
+                "Triage: ${triageCounts.first} urgent · ${triageCounts.second} important · ${triageCounts.third} promo",
+                color = Color(0xFF94A3B8),
+                fontSize = 10.sp
+            )
+
             // Audit log toggle
             Row(
                 modifier = Modifier.fillMaxWidth(),
