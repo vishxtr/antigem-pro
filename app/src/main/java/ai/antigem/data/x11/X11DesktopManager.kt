@@ -290,6 +290,21 @@ object X11DesktopManager {
         }
         // It stopped without the Stop button (crashed, logged out, closed in Termux:X11). A running Start reports its own.
         if (previous.running && !running && !stopRequested && job?.isActive != true) reportStopped()
+        // Sync floating Mini Preview even when termux-x11 was started or stopped manually outside Settings.
+        if (running && !ai.antigem.data.pro.DesktopPreviewState.state.value.active) {
+            ai.antigem.data.pro.DesktopPreviewState.update(
+                active = true,
+                lastAction = "live $DISPLAY",
+                display = DISPLAY,
+                autoShow = true
+            )
+        } else if (!running && ai.antigem.data.pro.DesktopPreviewState.state.value.active) {
+            ai.antigem.data.pro.DesktopPreviewState.update(
+                active = false,
+                lastAction = "stopped",
+                autoShow = false
+            )
+        }
     }
 
     /** The desktop stopped by itself: say so, and why when the end of the X server's log shows an error. */

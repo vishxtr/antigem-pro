@@ -157,6 +157,26 @@ object DesktopMcpHelper {
             else:
                 install_hint = "apt-get update && apt-get install -y --no-install-recommends xdotool scrot at-spi2-core gir1.2-atspi-2.0 python3-gi dbus-x11"
 
+            has_atspi_bus = False
+            atspi_bus_error = ""
+            if has_atspi_py:
+                try:
+                    probe = subprocess.run(
+                        [sys.executable, "-c", "import gi; gi.require_version('Atspi','2.0'); from gi.repository import Atspi; Atspi.init()"],
+                        env=gui_env(),
+                        capture_output=True,
+                        text=True,
+                        timeout=3,
+                    )
+                    has_atspi_bus = (probe.returncode == 0)
+                    if not has_atspi_bus:
+                        atspi_bus_error = (probe.stderr or probe.stdout or f"exit {probe.returncode}").strip()[:200]
+                except Exception as e:
+                    atspi_bus_error = str(e)[:200]
+
+            if has_atspi_py and not has_atspi_bus:
+                missing.append("at-spi-bus-launcher (accessibility bus not running)")
+
             return {
                 "runtime": kind,
                 "python": sys.executable,
@@ -171,7 +191,9 @@ object DesktopMcpHelper {
                 "has_scrot": has("scrot"),
                 "has_maim": has("maim"),
                 "has_atspi_py": has_atspi_py,
+                "has_atspi_bus": has_atspi_bus,
                 "atspi_error": atspi_error,
+                "atspi_bus_error": atspi_bus_error,
                 "missing": missing,
                 "install_cmd": install_hint if missing else "all core dependencies installed"
             }
@@ -273,65 +295,75 @@ object DesktopMcpHelper {
             LAST_ELEMENTS = {}
             lines = []
             try:
-                import gi
-                if not hasattr(gi, "require_version"):
-                    raise RuntimeError(
-                        f"current python ({sys.executable}) has non-PyGObject 'gi' module; run antipro-desktop.py with Termux python3"
-                    )
-                gi.require_version("Atspi", "2.0")
-                from gi.repository import Atspi
-
-                Atspi.init()
-                desktop = Atspi.get_desktop(0)
-                idx = 0
-                filt = (app_filter or "").strip().lower()
-
-                def walk(node, app_name, depth=0):
-                    nonlocal idx
-                    if node is None or depth > 14 or idx >= max_elements:
-                        return
-                    try:
-                        role = (node.get_role_name() or "").strip().lower()
-                        name = (node.get_name() or "").strip().replace("\n", " ")[:80]
-                    except Exception:
-                        return
-
-                    if role in INTERACTIVE_ROLES:
-                        try:
-                            comp = node.get_component_iface()
-                            ext = comp.get_extents(Atspi.CoordType.SCREEN) if comp else None
-                            x, y, w, h = (ext.x, ext.y, ext.width, ext.height) if ext else (0, 0, 0, 0)
-                        except Exception:
-                            x, y, w, h = (0, 0, 0, 0)
-                        if w > 0 and h > 0:
-                            idx += 1
-                            cx, cy = x + w // 2, y + h // 2
-                            LAST_ELEMENTS[idx] = {
-                                "app": app_name, "role": role, "name": name,
-                                "cx": cx, "cy": cy, "w": w, "h": h, "obj": node
-                            }
-                            label = f' "{name}"' if name else ""
-                            lines.append(f"[{idx}] {role}{label} @({x},{y} {w}x{h}) [{app_name}]")
-                    try:
-                        count = node.get_child_count()
-                        for i in range(min(count, 80)):
-                            if idx >= max_elements:
-                                break
-                            walk(node.get_child_at_index(i), app_name, depth + 1)
-                    except Exception:
-                        pass
-
-                for i in range(desktop.get_child_count()):
-                    app = desktop.get_child_at_index(i)
-                    if app is None:
-                        continue
-                    try:
-                        app_name = (app.get_name() or "app").strip()
-                    except Exception:
-                        app_name = "app"
-                    if filt and filt not in app_name.lower():
-                        continue
-                    walk(app, app_name, 0)
+                worker_code = (
+                    "import json, sys\n"
+                    "import gi\n"
+                    "if not hasattr(gi, 'require_version'):\n"
+                    "    raise RuntimeError(f'non-PyGObject gi in {sys.executable}')\n"
+                    "gi.require_version('Atspi', '2.0')\n"
+                    "from gi.repository import Atspi\n"
+                    "Atspi.init()\n"
+                    "roles = set(json.loads(sys.argv[1]))\n"
+                    "filt = sys.argv[2].strip().lower()\n"
+                    "cap = int(sys.argv[3])\n"
+                    "desk = Atspi.get_desktop(0)\n"
+                    "out = []\n"
+                    "def walk(node, app_name, depth=0):\n"
+                    "    if node is None or depth > 14 or len(out) >= cap:\n"
+                    "        return\n"
+                    "    try:\n"
+                    "        role = (node.get_role_name() or '').strip().lower()\n"
+                    "        name = (node.get_name() or '').strip().replace('\\n', ' ')[:80]\n"
+                    "    except Exception:\n"
+                    "        return\n"
+                    "    if role in roles:\n"
+                    "        try:\n"
+                    "            comp = node.get_component_iface()\n"
+                    "            ext = comp.get_extents(Atspi.CoordType.SCREEN) if comp else None\n"
+                    "            x, y, w, h = (ext.x, ext.y, ext.width, ext.height) if ext else (0, 0, 0, 0)\n"
+                    "        except Exception:\n"
+                    "            x, y, w, h = (0, 0, 0, 0)\n"
+                    "        if w > 0 and h > 0:\n"
+                    "            out.append({'app': app_name, 'role': role, 'name': name, 'x': x, 'y': y, 'w': w, 'h': h, 'cx': x + w // 2, 'cy': y + h // 2})\n"
+                    "    try:\n"
+                    "        cnt = min(node.get_child_count(), 80)\n"
+                    "        for i in range(cnt):\n"
+                    "            if len(out) >= cap:\n"
+                    "                break\n"
+                    "            walk(node.get_child_at_index(i), app_name, depth + 1)\n"
+                    "    except Exception:\n"
+                    "        pass\n"
+                    "for i in range(desk.get_child_count()):\n"
+                    "    app = desk.get_child_at_index(i)\n"
+                    "    if app is None:\n"
+                    "        continue\n"
+                    "    try:\n"
+                    "        an = (app.get_name() or 'app').strip()\n"
+                    "    except Exception:\n"
+                    "        an = 'app'\n"
+                    "    if filt and filt not in an.lower():\n"
+                    "        continue\n"
+                    "    walk(app, an, 0)\n"
+                    "print(json.dumps(out))\n"
+                )
+                proc = subprocess.run(
+                    [sys.executable, "-c", worker_code, json.dumps(sorted(INTERACTIVE_ROLES)), str(app_filter or ""), str(int(max_elements))],
+                    env=gui_env(),
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+                if proc.returncode != 0:
+                    err = (proc.stderr or proc.stdout or f"exit {proc.returncode}").strip().splitlines()[-1][:200]
+                    raise RuntimeError(err)
+                items = json.loads(proc.stdout.strip() or "[]")
+                for idx, el in enumerate(items, start=1):
+                    LAST_ELEMENTS[idx] = {
+                        "app": el["app"], "role": el["role"], "name": el["name"],
+                        "cx": el["cx"], "cy": el["cy"], "w": el["w"], "h": el["h"], "obj": None
+                    }
+                    label = f' "{el["name"]}"' if el["name"] else ""
+                    lines.append(f"[{idx}] {el['role']}{label} @({el['x']},{el['y']} {el['w']}x{el['h']}) [{el['app']}]")
             except Exception as e:
                 # Graceful fallback to window titles via xdotool
                 if shutil.which("xdotool") and display_live():

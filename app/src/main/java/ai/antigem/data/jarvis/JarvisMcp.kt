@@ -902,6 +902,19 @@ object JarvisMcp {
             "mode" to prop("string", "replace (default) or append", listOf("replace", "append"))))
     }
 
+    private val declaredToolNames: Set<String> by lazy {
+        val arr = tools()
+        buildSet(arr.length()) {
+            for (i in 0 until arr.length()) {
+                val n = arr.optJSONObject(i)?.optString("name").orEmpty()
+                if (n.isNotEmpty()) add(n)
+            }
+        }
+    }
+
+    /** True for every tool declared by [tools], including non-`jarvis_`-prefixed v51–v58 tools. */
+    fun handlesTool(name: String): Boolean = name in declaredToolNames
+
     // ---------------- dispatcher
 
     suspend fun call(context: Context, name: String, args: JSONObject): JSONObject {
