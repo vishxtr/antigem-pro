@@ -2,17 +2,18 @@
 
 **AntiGem Pro** is a high-speed, local-first, side-by-side fork of [AntiGem](https://github.com/antigem/antigem) featuring a **16 KB aligned Rust hot-path core (`libantipro_core.so` v0.3.0)**, **token-efficient multi-agent coordination**, **automatic quota failover**, **low-bandwidth zero-beep voice**, **outbound security/redaction**, and an **offline Pro Suite**.
 
-> **Latest Release:** [`v3.0.0-antipro.31`](https://github.com/vishxtr/antigem-pro/releases/tag/v3.0.0-antipro.31)
-> **Direct APK Download:** https://github.com/vishxtr/antigem-pro/raw/apk-releases/AntiGem-Pro-v3.0.0-antipro.31-arm64.apk
+> **Latest Release:** [`v3.0.0-antipro.53`](https://github.com/vishxtr/antigem-pro/releases/tag/v3.0.0-antipro.53)
+> **Direct APK Download:** https://raw.githubusercontent.com/vishxtr/antigem-pro/apk-releases/antigem-pro-v3.0.0-antipro.53-arm64-v8a.apk
 
 ---
 
 ## Install & Upgrade Safety
 - **Package ID:** `ai.antipro` (installs **side-by-side** alongside official `ai.antigem` and `rs.antigem` — never overwrites them)
-- **Target ABI:** `arm64-v8a` (optimized for Android 15 devices such as Moto G54 5G)
-- **APK Size:** `114,232,780` bytes (`108.94 MB`, includes offline NeuTTS Mini 1 JNI + 22 voices)
-- **APK SHA-256:** `0110237fb4b988e5a6fa670acf1eeb65a56d7e51bb07259c7a91b76578143ee7`
+- **Target ABI:** `arm64-v8a` (optimized for Android 15 devices such as Moto G54 5G; 16 KB page-size ready)
+- **APK Size:** `54,261,953` bytes (`51.75 MB`, R8-minified, lean — heavy models download on demand under `~/.agents/models/`)
+- **APK SHA-256:** `51c442de04c680e6043f0e9a02f88417a16c533c31502b9ae623723898726a67`
 - **Signing Cert SHA-256:** `2cb5dbe0134c99bfe94731e341eef29018a5f352696f04462ac8fced5cd7de78` (consistent across all `ai.antipro` builds — **updates in-place with zero data loss**)
+- **Verification:** `39` JUnit suites / `151` tests passed (`0` failures), `22/22` Rust tests passed, `ZIP_CRC=OK`, `ZIPALIGN_16K=OK`, `SHARED_USER_ID_ABSENT=OK`, `APK_ELF_16K_OK=7`, `LIVE_SHA_MATCH=OK`
 
 ---
 
@@ -150,8 +151,14 @@ JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 ./gradlew \
   :app:assembleDebug
 ```
 
+## Recent Releases (`v3.0.0-antipro.49` – `v53`)
+- **`v3.0.0-antipro.53`:** Side-by-side `ai.antipro` compatibility fixes across X11 Desktop (`com.termux.x11` + `termux-x11-nightly`), Termux:API (`com.termux.api`), Android 15 `<queries>` package visibility (including Shizuku), ChrootBuildScreen releases link, and **Agent Desktop Control (AT-SPI2) & Mini Preview** card on `X11DesktopPage`.
+- **`v3.0.0-antipro.52`:** On-demand **`antipro-desktop`** MCP server (CLI-first, `DISPLAY=:0` on demand, AT-SPI2 tree first, `xdotool` click/type with `grab_focus()` fix, fallback `scrot`/`maim`), `desktop-gui-control` routing skill, and draggable in-app **`DesktopMiniPreviewOverlay`** floating window.
+- **`v3.0.0-antipro.51`:** Wave 1–3 Agentic Supercharge — `TaintFirewall` (CaMeL + Goose `PermissionMode` + CSRF), `TemporalMemoryGraph` (+ fix-memory), `ProMcpBundleHelper` (`antipro-memory`, `antipro-code`, `antipro-docs`), `TaskDagStore` (`.beads/issues.jsonl`), `MacroReplayStore`, `SelfSkillGenerator`, `AgentTraceStore` (OTLP JSON), `SmartTurnScorer`, `LocalLlmRuntimeAdapter`, expanded `AntiProHarness` (18 checks), and Control Hub UI/UX cards.
+- **`v3.0.0-antipro.50`:** Auto-registered `antipro-web-search` (`antipro_web_search` + `antipro_web_fetch` with direct DDG/Wikipedia/Jina fallbacks) into `~/.config/opencode/opencode.json` and disabled paid built-in `websearch` when unset.
+- **`v3.0.0-antipro.49`:** Rust `distill_html_to_markdown`, 100% free parallel `FreeWebSearch`, `AgentLoopGuard`, and persistent harness baseline.
+
 ## Honest Known Limitations
-- **Physical device check (Moto G54 5G):** On-device verification of `v21` low-internet voice and earcon suppression is user-verified after install.
-- **Cold R8 `assembleRelease`:** Timed out at 10m in the remote build VM; `isProRelease` signing is wired to `debug.keystore` and configured in `.github/workflows/antipro-ci.yml`.
-- **Upstream `CodexTranscriptTest` (× 9):** Excluded from CI because upstream `codex/*.jsonl` recorded fixtures are not included in this repository.
-- **External ONNX models:** `silero_vad.onnx` / `wake_word.onnx` are optional and not bundled to keep APK size reasonable.
+- **Physical device check (Moto G54 5G):** Automated Rust/JUnit/Python tests, live VM GTK3 E2E tests, and release binary checks are run here; on-device verification is done after install.
+- **Cold R8 `assembleRelease`:** Occasionally hits the 10m shell cap right after R8 finishes; re-running the Gradle task against the warm daemon completes packaging in ~20–60 s.
+- **External models:** No heavy LLM/VAD/wake-word weights are bundled in the APK (kept lean at ~51.75 MB under GitHub's 100 MB limit); models live on demand under `~/.agents/models/`.
