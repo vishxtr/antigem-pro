@@ -99,12 +99,14 @@ object OfflineActionQueue {
 
     private fun persistLocked() {
         val f = file ?: return
-        runCatching {
+        try {
             f.parentFile?.mkdirs()
             val text = items.joinToString("\n") {
                 "${it.id}\t${it.kind}\t${it.payload}\t${it.attempts}\t${it.maxAttempts}\t${it.createdAtMs}"
             }
             f.writeText(if (text.isEmpty()) "" else "$text\n")
+        } catch (_: Throwable) {
+            // Best-effort local persistence
         }
     }
 
@@ -112,7 +114,7 @@ object OfflineActionQueue {
         items.clear()
         val f = file ?: return
         if (!f.isFile) return
-        runCatching {
+        try {
             f.readLines().forEach { line ->
                 val p = line.split('\t', limit = 6)
                 if (p.size == 6) {
@@ -128,6 +130,8 @@ object OfflineActionQueue {
                     )
                 }
             }
+        } catch (_: Throwable) {
+            // Best-effort local restore
         }
     }
 }

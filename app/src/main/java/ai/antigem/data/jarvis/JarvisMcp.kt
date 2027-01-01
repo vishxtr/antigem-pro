@@ -776,6 +776,33 @@ object JarvisMcp {
         put(tool("trace_summary",
             "Return live on-device p50/p95 latency summary from AgentTraceStore.",
             emptyList()))
+        put(tool("semantic_search",
+            "Hybrid local semantic search over indexed memory facts, bug fixes, chats, and notes.",
+            listOf("query"),
+            "query" to prop("string", "Natural-language search query"),
+            "limit" to prop("integer", "Max results (default 5)")))
+        put(tool("semantic_upsert",
+            "Index a text snippet into the local semantic memory store for future recall.",
+            listOf("id", "source", "text"),
+            "id" to prop("string", "Stable unique document ID"),
+            "source" to prop("string", "Source tag (e.g. note, chat, memory, fix)"),
+            "text" to prop("string", "Text content to index")))
+        put(tool("calendar_upcoming",
+            "List upcoming calendar events (requires READ_CALENDAR permission; returns empty cleanly if denied).",
+            emptyList(),
+            "max_count" to prop("integer", "Max events (default 10)"),
+            "window_hours" to prop("integer", "Lookahead window in hours (default 72)")))
+        put(tool("contacts_find",
+            "Find matching contacts by display name (requires READ_CONTACTS permission; returns empty cleanly if denied).",
+            listOf("query"),
+            "query" to prop("string", "Contact name substring"),
+            "max_count" to prop("integer", "Max contacts (default 10)")))
+        put(tool("saf_list",
+            "List persisted read-permitted Storage Access Framework (SAF) external folder/file URIs.",
+            emptyList()))
+        put(tool("offline_queue_status",
+            "Return pending items count and metadata from the persistent OfflineActionQueue.",
+            emptyList()))
         // ---- permissions
         put(tool("jarvis_list_permissions",
             "Requests waiting for approval in the chats Jarvis can reach (the Jarvis chat, tasks, chats it drives, and the chat on screen), with the exact action and a risk level.",
@@ -1786,17 +1813,29 @@ object JarvisMcp {
                         return error("Missing 'entity', 'relation', or 'value'.")
                     }
                     val edge = ai.antigem.data.pro.TemporalMemoryGraph.assertFact(entity, relation, value, source = "jarvis")
+                    ai.antigem.data.pro.SemanticMemoryIndex.upsert(
+                        id = "mem:${edge.id}",
+                        source = "memory",
+                        text = "${edge.entity} ${edge.relation}: ${edge.value}"
+                    )
                     json(JSONObject().put("id", edge.id).put("entity", edge.entity).put("relation", edge.relation).put("value", edge.value))
                 }
                 "fix_record" -> {
                     val symptom = args.optString("symptom").trim()
                     val fix = args.optString("fix").trim()
                     if (symptom.isEmpty() || fix.isEmpty()) return error("Missing 'symptom' or 'fix'.")
+                    val rootCause = args.optString("root_cause")
+                    val tags = args.optString("tags")
                     val entry = ai.antigem.data.pro.TemporalMemoryGraph.recordFix(
                         symptom = symptom,
-                        rootCause = args.optString("root_cause"),
+                        rootCause = rootCause,
                         fix = fix,
-                        tags = args.optString("tags")
+                        tags = tags
+                    )
+                    ai.antigem.data.pro.SemanticMemoryIndex.upsert(
+                        id = "fix:${entry.id}",
+                        source = "fix",
+                        text = "symptom: ${entry.symptom} | root_cause: $rootCause | fix: ${entry.fix} | tags: ${entry.tags}"
                     )
                     json(JSONObject().put("id", entry.id).put("symptom", entry.symptom).put("tags", entry.tags))
                 }
@@ -1827,6 +1866,76 @@ object JarvisMcp {
                             .put("tokens_in", s.totalTokensIn)
                             .put("tokens_out", s.totalTokensOut)
                     )
+                }
+                "semantic_search" -> {
+                    val q = args.optString("query").trim()
+                    if (q.isEmpty()) return error("Missing 'query'.")
+                    val cap = args.optInt("limit", 5).coerceIn(1, 25)
+                    val arr = org.json.JSONArray()
+                    ai.antigem.data.pro.SemanticMemoryIndex.search(q, cap).forEach { hit ->
+                        arr.put(
+                            JSONObject()
+                                .put("id", hit.id)
+                                .put("source", hit.source)
+                                .put("text", hit.text)
+                                .put("score", hit.score.toDouble())
+                        )
+                    }
+                    json(JSONObject().put("count", arr.length()).put("indexed", ai.antigem.data.pro.SemanticMemoryIndex.size()).put("hits", arr))
+                }
+                "semantic_upsert" -> {
+                    val id = args.optString("id").trim()
+                    val source = args.optString("source").trim().ifEmpty { "note" }
+                    val text = args.optString("text").trim()
+                    if (id.isEmpty() || text.isEmpty()) return error("Missing 'id' or 'text'.")
+                    ai.antigem.data.pro.SemanticMemoryIndex.upsert(id, source, text)
+                    json(JSONObject().put("id", id).put("source", source).put("indexed", ai.antigem.data.pro.SemanticMemoryIndex.size()))
+                }
+                "calendar_upcoming" -> {
+                    val hasPerm = ai.antigem.data.automation.PersonalIntegrationsHelper.hasCalendarPermission(context)
+                    val maxCount = args.optInt("max_count", 10).coerceIn(1, 50)
+                    val windowHours = args.optLong("window_hours", 72L).coerceIn(1L, 720L)
+                    val arr = org.json.JSONArray()
+                    if (hasPerm) {
+                        ai.antigem.data.automation.PersonalIntegrationsHelper.upcomingEvents(context, maxCount, windowHours).forEach { ev ->
+                            arr.put(JSONObject().put("title", ev.title).put("start_ms", ev.startMs).put("end_ms", ev.endMs))
+                        }
+                    }
+                    json(JSONObject().put("permission_granted", hasPerm).put("count", arr.length()).put("events", arr))
+                }
+                "contacts_find" -> {
+                    val q = args.optString("query").trim()
+                    if (q.isEmpty()) return error("Missing 'query'.")
+                    val hasPerm = ai.antigem.data.automation.PersonalIntegrationsHelper.hasContactsPermission(context)
+                    val maxCount = args.optInt("max_count", 10).coerceIn(1, 50)
+                    val arr = org.json.JSONArray()
+                    if (hasPerm) {
+                        ai.antigem.data.automation.PersonalIntegrationsHelper.findContacts(context, q, maxCount).forEach { c ->
+                            arr.put(JSONObject().put("name", c.name).put("phone", c.phone))
+                        }
+                    }
+                    json(JSONObject().put("permission_granted", hasPerm).put("count", arr.length()).put("contacts", arr))
+                }
+                "saf_list" -> {
+                    val uris = ai.antigem.data.automation.PersonalIntegrationsHelper.persistedSafUris(context)
+                    val arr = org.json.JSONArray()
+                    uris.forEach { arr.put(it) }
+                    json(JSONObject().put("count", arr.length()).put("uris", arr))
+                }
+                "offline_queue_status" -> {
+                    val pending = ai.antigem.data.pro.OfflineActionQueue.pending()
+                    val arr = org.json.JSONArray()
+                    pending.take(20).forEach { item ->
+                        arr.put(
+                            JSONObject()
+                                .put("id", item.id)
+                                .put("kind", item.kind)
+                                .put("attempts", item.attempts)
+                                .put("max_attempts", item.maxAttempts)
+                                .put("created_at_ms", item.createdAtMs)
+                        )
+                    }
+                    json(JSONObject().put("pending_count", pending.size).put("items", arr))
                 }
                 else -> {
                     toolOk = false

@@ -149,7 +149,7 @@ fun AntiproGuardCard() {
                         Button(
                             onClick = {
                                 if (head.requireBiometric) {
-                                    runCatching {
+                                    try {
                                         context.startActivity(
                                             Intent(context, BiometricApprovalActivity::class.java)
                                                 .putExtra(BiometricApprovalActivity.EXTRA_REQUEST_ID, head.requestId)
@@ -160,6 +160,8 @@ fun AntiproGuardCard() {
                                                 )
                                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                         )
+                                    } catch (_: Throwable) {
+                                        // Activity launch unavailable in restricted context
                                     }
                                 } else {
                                     PendingApprovalQueue.resolve(head.requestId, true)

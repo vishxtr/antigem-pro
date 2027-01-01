@@ -42,16 +42,41 @@ object DesktopMcpHelper {
         import json, os, shlex, shutil, socket, subprocess, sys, time
 
         DISPLAY = os.environ.get("ANTIPRO_DISPLAY", ":0")
+        PREFIX = os.environ.get("PREFIX", "")
+        TMPDIR = os.environ.get("TMPDIR") or (os.path.join(PREFIX, "tmp") if PREFIX else "/tmp")
         SOCK_PATH = os.environ.get("ANTIPRO_IPC_SOCK", "$escapedSock")
-        PREVIEW_PATH = os.environ.get("ANTIPRO_DESKTOP_PREVIEW", "/tmp/antipro-desktop-preview.png")
-        SHOT_PATH = os.environ.get("ANTIPRO_DESKTOP_SHOT", "/tmp/antipro-desktop-fallback.png")
+        PREVIEW_PATH = os.environ.get("ANTIPRO_DESKTOP_PREVIEW", os.path.join(TMPDIR, "antipro-desktop-preview.png"))
+        SHOT_PATH = os.environ.get("ANTIPRO_DESKTOP_SHOT", os.path.join(TMPDIR, "antipro-desktop-fallback.png"))
         LAST_ELEMENTS = {}  # id (int) -> {"role","name","cx","cy","w","h","obj"}
         TREE_CALLED = False
+
+        def x11_socket_candidates(display_num):
+            cands = []
+            for base in (
+                TMPDIR,
+                os.path.join(PREFIX, "tmp") if PREFIX else "",
+                "/data/user/0/ai.antipro/files/usr/tmp",
+                "/data/user/0/ai.antigem/files/usr/tmp",
+                "/data/data/com.termux/files/usr/tmp",
+                "/tmp",
+            ):
+                if base:
+                    p = os.path.join(base, ".X11-unix", f"X{display_num}")
+                    if p not in cands:
+                        cands.append(p)
+            return cands
+
+        def find_x11_socket(display_num):
+            for p in x11_socket_candidates(display_num):
+                if os.path.exists(p):
+                    return p
+            return ""
 
         def notify_preview(active, action, element_count=None, capture=False):
             frame = ""
             if capture and active and display_live() and shutil.which("scrot"):
                 try:
+                    os.makedirs(os.path.dirname(PREVIEW_PATH) or TMPDIR, exist_ok=True)
                     subprocess.run(["scrot", "-o", PREVIEW_PATH], env=gui_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
                     if os.path.isfile(PREVIEW_PATH):
                         frame = PREVIEW_PATH
@@ -80,10 +105,17 @@ object DesktopMcpHelper {
         }
 
         def detect_env():
-            prefix = os.environ.get("PREFIX", "")
-            is_termux = "com.termux" in prefix or os.path.isdir("/data/data/com.termux")
-            is_proot = os.path.isfile("/etc/debian_version") and os.path.isdir("/data/data/com.termux")
-            if is_termux and not is_proot:
+            prefix = PREFIX
+            is_termux_family = (
+                "com.termux" in prefix
+                or "ai.antipro" in prefix
+                or "ai.antigem" in prefix
+                or os.path.isdir("/data/data/com.termux")
+                or os.path.isdir("/data/user/0/ai.antipro/files/usr")
+                or os.path.isdir("/data/user/0/ai.antigem/files/usr")
+            )
+            is_proot = os.path.isfile("/etc/debian_version") and is_termux_family
+            if is_termux_family and not is_proot:
                 kind = "termux"
             elif is_proot:
                 kind = "ubuntu-proot-chroot"
@@ -91,16 +123,21 @@ object DesktopMcpHelper {
                 kind = "linux"
 
             has = lambda c: shutil.which(c) is not None
+            atspi_error = ""
             try:
                 import gi
+                if not hasattr(gi, "require_version"):
+                    raise RuntimeError(f"python ({sys.executable}) has non-PyGObject 'gi' module")
                 gi.require_version("Atspi", "2.0")
                 from gi.repository import Atspi  # noqa: F401
                 has_atspi_py = True
-            except Exception:
+            except Exception as e:
                 has_atspi_py = False
+                atspi_error = str(e)
 
             display_num = DISPLAY.lstrip(":").split(".")[0] or "0"
-            sock_ok = os.path.exists(f"/tmp/.X11-unix/X{display_num}")
+            live_sock = find_x11_socket(display_num)
+            sock_ok = bool(live_sock)
             desktop = "xfce4" if has("xfce4-session") else ("lxqt" if has("startlxqt") else "none")
             missing = []
             if not has("xdotool"):
@@ -108,19 +145,25 @@ object DesktopMcpHelper {
             if not (has("scrot") or has("maim") or has("import")):
                 missing.append("scrot")
             if not has_atspi_py:
-                missing.append("python3-gi + gir1.2-atspi-2.0 + at-spi2-core")
+                if kind == "termux":
+                    missing.append("pygobject + at-spi2-core (run in Termux python3)")
+                else:
+                    missing.append("python3-gi + gir1.2-atspi-2.0 + at-spi2-core")
             if not (has("termux-x11") or has("Xvfb")):
-                missing.append("termux-x11 (or xvfb)")
+                missing.append("termux-x11-nightly (or antigem-termux-x11)")
 
             if kind == "termux":
-                install_hint = "pkg install x11-repo && pkg install xdotool scrot at-spi2-core dbus xfce4"
+                install_hint = "pkg install x11-repo && pkg install termux-x11-nightly xdotool scrot at-spi2-core dbus xfce4"
             else:
                 install_hint = "apt-get update && apt-get install -y --no-install-recommends xdotool scrot at-spi2-core gir1.2-atspi-2.0 python3-gi dbus-x11"
 
             return {
                 "runtime": kind,
+                "python": sys.executable,
                 "display": DISPLAY,
                 "display_socket_live": sock_ok,
+                "display_socket_path": live_sock or x11_socket_candidates(display_num)[0],
+                "tmpdir": TMPDIR,
                 "desktop_installed": desktop,
                 "has_termux_x11": has("termux-x11"),
                 "has_xvfb": has("Xvfb"),
@@ -128,6 +171,7 @@ object DesktopMcpHelper {
                 "has_scrot": has("scrot"),
                 "has_maim": has("maim"),
                 "has_atspi_py": has_atspi_py,
+                "atspi_error": atspi_error,
                 "missing": missing,
                 "install_cmd": install_hint if missing else "all core dependencies installed"
             }
@@ -135,6 +179,8 @@ object DesktopMcpHelper {
         def gui_env():
             env = os.environ.copy()
             env["DISPLAY"] = DISPLAY
+            if TMPDIR:
+                env["TMPDIR"] = TMPDIR
             env["GTK_MODULES"] = "gail:atk-bridge"
             env["NO_AT_BRIDGE"] = "0"
             env["QT_ACCESSIBILITY"] = "1"
@@ -142,7 +188,7 @@ object DesktopMcpHelper {
 
         def display_live():
             display_num = DISPLAY.lstrip(":").split(".")[0] or "0"
-            return os.path.exists(f"/tmp/.X11-unix/X{display_num}")
+            return bool(find_x11_socket(display_num))
 
         def desktop_start(desktop="auto", timeout_s=15):
             if display_live():
@@ -154,13 +200,18 @@ object DesktopMcpHelper {
             elif desktop == "lxqt" or (desktop == "auto" and info["desktop_installed"] == "lxqt"):
                 session = "startlxqt"
 
+            log_path = os.path.join(TMPDIR, "antipro-x11-mcp.log")
             if info["has_termux_x11"]:
                 xstartup = f"dbus-launch --exit-with-session {session}" if session else "dbus-launch --exit-with-session sh -c 'while true; do sleep 3600; done'"
+                try:
+                    log_fh = open(log_path, "w")
+                except Exception:
+                    log_fh = subprocess.DEVNULL
                 subprocess.Popen(
                     ["termux-x11", DISPLAY, "-xstartup", xstartup],
                     env=gui_env(),
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
+                    stdout=log_fh,
+                    stderr=log_fh,
                     start_new_session=True,
                 )
             elif info["has_xvfb"]:
@@ -185,9 +236,18 @@ object DesktopMcpHelper {
             deadline = time.time() + max(2, int(timeout_s))
             while time.time() < deadline:
                 if display_live():
-                    return f"started {DISPLAY} (desktop={session or 'headless-x11'}). Ready for live Termux:X11 viewing."
+                    return f"started {DISPLAY} (desktop={session or 'headless-x11'}, socket={find_x11_socket(DISPLAY.lstrip(':').split('.')[0] or '0')}). Ready for live Termux:X11 viewing."
                 time.sleep(0.25)
-            return f"error: timed out waiting for {DISPLAY} socket"
+            detail = ""
+            if os.path.isfile(log_path):
+                try:
+                    with open(log_path, "r", errors="replace") as f:
+                        tail = f.read()[-400:].strip()
+                    if tail:
+                        detail = f" | log: {tail}"
+                except Exception:
+                    pass
+            return f"error: timed out waiting for {DISPLAY} socket under TMPDIR={TMPDIR}{detail}"
 
         def desktop_launch(command):
             if not command or not command.strip():
@@ -214,6 +274,10 @@ object DesktopMcpHelper {
             lines = []
             try:
                 import gi
+                if not hasattr(gi, "require_version"):
+                    raise RuntimeError(
+                        f"current python ({sys.executable}) has non-PyGObject 'gi' module; run antipro-desktop.py with Termux python3"
+                    )
                 gi.require_version("Atspi", "2.0")
                 from gi.repository import Atspi
 

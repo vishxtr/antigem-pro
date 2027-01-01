@@ -54,10 +54,10 @@ object UnixIpcServer {
                 val server = LocalServerSocket(localSock.fileDescriptor)
                 serverSocket = server
                 // Lock socket permissions to owner only (0600)
-                runCatching { sockFile.setReadable(false, false); sockFile.setReadable(true, true) }
-                runCatching { sockFile.setWritable(false, false); sockFile.setWritable(true, true) }
+                try { sockFile.setReadable(false, false); sockFile.setReadable(true, true) } catch (_: Throwable) {}
+                try { sockFile.setWritable(false, false); sockFile.setWritable(true, true) } catch (_: Throwable) {}
                 // Auto-register Blood Browser, Free Web Search, Memory, Code & Docs MCP servers
-                runCatching {
+                try {
                     val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context)
                     ai.antigem.data.pro.TemporalMemoryGraph.init(home)
                     ai.antigem.data.pro.MacroReplayStore.init(home)
@@ -69,16 +69,18 @@ object UnixIpcServer {
                     ai.antigem.data.pro.WebSearchMcpHelper.ensureInstalled(home, sockFile.absolutePath)
                     ai.antigem.data.pro.ProMcpBundleHelper.ensureInstalled(home)
                     ai.antigem.data.pro.DesktopMcpHelper.ensureInstalled(home, sockFile.absolutePath)
+                } catch (_: Throwable) {
+                    // Best-effort helper auto-registration
                 }
 
                 while (running.get()) {
                     val client = runCatching { server.accept() }.getOrNull() ?: break
                     if (connectedClients.get() >= MAX_CLIENTS) {
-                        runCatching {
+                        try {
                             PrintWriter(client.outputStream, true)
                                 .println(JSONObject().put("ok", false).put("error", "max_clients_reached"))
                             client.close()
-                        }
+                        } catch (_: Throwable) {}
                         continue
                     }
                     Thread({ handleClient(client) }, "antipro-ipc-client").apply {
@@ -119,7 +121,7 @@ object UnixIpcServer {
         connectedClients.incrementAndGet()
         try {
             client.use { sock ->
-                runCatching { sock.soTimeout = CLIENT_SO_TIMEOUT_MS }
+                try { sock.soTimeout = CLIENT_SO_TIMEOUT_MS } catch (_: Throwable) {}
                 val peerOk = runCatching { sock.peerCredentials?.uid == android.os.Process.myUid() }.getOrDefault(true)
                 val writer = PrintWriter(sock.outputStream, true)
                 if (!peerOk) {
@@ -668,7 +670,7 @@ object UnixIpcServer {
 
     fun stop() {
         running.set(false)
-        runCatching { serverSocket?.close() }
+        try { serverSocket?.close() } catch (_: Throwable) {}
         serverSocket = null
     }
 }

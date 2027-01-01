@@ -2,18 +2,18 @@
 
 **AntiGem Pro** is a high-speed, local-first, side-by-side fork of [AntiGem](https://github.com/antigem/antigem) featuring a **16 KB aligned Rust hot-path core (`libantipro_core.so` v0.3.0)**, **token-efficient multi-agent coordination**, **automatic quota failover**, **low-bandwidth zero-beep voice**, **outbound security/redaction**, and an **offline Pro Suite**.
 
-> **Latest Release:** [`v3.0.0-antipro.57`](https://github.com/vishxtr/antigem-pro/releases/tag/v3.0.0-antipro.57)
-> **Direct APK Download:** https://raw.githubusercontent.com/vishxtr/antigem-pro/apk-releases/antigem-pro-v3.0.0-antipro.57-arm64-v8a.apk
+> **Latest Release:** [`v3.0.0-antipro.58`](https://github.com/vishxtr/antigem-pro/releases/tag/v3.0.0-antipro.58)
+> **Direct APK Download:** https://raw.githubusercontent.com/vishxtr/antigem-pro/apk-releases/antigem-pro-v3.0.0-antipro.58-arm64-v8a.apk
 
 ---
 
 ## Install & Upgrade Safety
 - **Package ID:** `ai.antipro` (installs **side-by-side** alongside official `ai.antigem` and `rs.antigem` — never overwrites them)
 - **Target ABI:** `arm64-v8a` (optimized for Android 15 devices such as Moto G54 5G; 16 KB page-size ready)
-- **APK Size:** `82,856,942` bytes (`79.02 MB`, `-PnoMinify=true` under GitHub's 100 MB limit; heavy models download on demand under `~/.agents/models/`)
-- **APK SHA-256:** `212fcd49d921ec83820988208a5e4b23f73da2763d58b7f95dd226261a5ad4f2`
+- **APK Size:** `82,873,330` bytes (`79.03 MB`, `-PnoMinify=true` under GitHub's 100 MB limit; heavy models download on demand under `~/.agents/models/`)
+- **APK SHA-256:** `528f4119da0d6ca8ad9c346df288b22285dced3ba195d4997960a1cdfe72b3b6`
 - **Signing Cert SHA-256:** `2cb5dbe0134c99bfe94731e341eef29018a5f352696f04462ac8fced5cd7de78` (consistent across all `ai.antipro` builds — **updates in-place with zero data loss**)
-- **Verification:** `43` JUnit suites / `169` tests passed (`0` failures), `24/24` Rust tests passed, `ZIP_CRC=OK`, `ZIPALIGN_16K=OK`, `SHARED_USER_ID_ABSENT=OK`, `APK_ELF_16K_OK=7`, `LIVE_SHA_MATCH=OK`
+- **Verification:** `44` JUnit suites / `173` tests passed (`0` failures), `24/24` Rust tests passed, `ZIP_CRC=OK`, `ZIPALIGN_16K=OK`, `SHARED_USER_ID_ABSENT=OK`, `APK_ELF_16K_OK=7`, `LIVE_SHA_MATCH=OK`
 
 ---
 
@@ -151,8 +151,8 @@ JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 ./gradlew \
   :app:assembleDebug
 ```
 
-## Recent Releases (`v3.0.0-antipro.49` – `v53`)
-- **`v3.0.0-antipro.53`:** Side-by-side `ai.antipro` compatibility fixes across X11 Desktop (`com.termux.x11` + `termux-x11-nightly`), Termux:API (`com.termux.api`), Android 15 `<queries>` package visibility (including Shizuku), ChrootBuildScreen releases link, and **Agent Desktop Control (AT-SPI2) & Mini Preview** card on `X11DesktopPage`.
+## Recent Releases (`v3.0.0-antipro.49` – `v58`)
+- **`v3.0.0-antipro.58`:** Wired `v57` helpers live in `JarvisMcp` (`semantic_search`, `semantic_upsert`, `calendar_upcoming`, `contacts_find`, `saf_list`, `offline_queue_status` + auto-index from `mem_assert`/`fix_record`), hooked `OfflineActionQueue.processBatch()` replay into `CheckpointBackgroundWorker`, cleaned unused `runCatching` warnings across core/guard/IPC files, fixed `DesktopMiniPreviewOverlay` (`ContentScale.Fit` + `DesktopPreviewMath` + real bounds + 2.5s loopback `scrot` refresh + `X11DesktopManager.start/stop` wiring), fixed `DesktopMcpHelper` (`$TMPDIR`/`$PREFIX` X11 socket resolution, `ai.antipro`/`ai.antigem` Termux detection, real Termux package names, `hasattr(gi, "require_version")` guard), added `termux-x11` loader package/signature mismatch diagnostics & `at-spi2-core` in `X11DesktopManager`, and added `V58LiveWiringTest`.
 - **`v3.0.0-antipro.57`:** Native Rust `antipro-guard` port (`rust/antipro_core/src/guard.rs` + JNI exports + rebuilt 16 KB–aligned `libantipro_core.so`, `24/24` Rust tests) wired into `RiskInterceptor`, Control Hub `LocalLlmDownloaderCard` (all 5 models, resumable HTTPS + SHA-256 progress bar + delete), `SemanticMemoryIndex` (offline hashed word+trigram cosine similarity + optional `EmbeddingGemma 2` hook), `WakeWordVadEngine` (RMS+ZCR gate + `ten-vad`/`sherpa-onnx` model manager), scoped `PersonalIntegrationsHelper` (`CalendarContract`, `ContactsContract`, `SAF`), `OfflineActionQueue` + WorkManager `CheckpointBackgroundWorker`, and `V57FullStackTest`.
 - **`v3.0.0-antipro.56`:** Live `AntiproGuardEngine` enforcement in `JarvisMcp` (`phone_shell_exec`, `phone_tap`, `phone_type`, `phone_app_open`, `phone_deep_link`, `phone_uninstall` + `observeOutcome()` into `LoopGuard`), IPC `guard_profile` / `guard_audit` / `guard_eval` endpoints in `UnixIpcServer`, 2026 LLM catalog (`Gemma 4 E2B LiteRT-LM` + `EmbeddingGemma 2`), live `NotificationAutoTriage` summary in `AntiproGuardCard`, and `V56GuardWiringTest`.
 - **`v3.0.0-antipro.55`:** Full `antipro-guard` middleware implementation (`AntiproGuardTypes`, `CapabilityGuard`, `RiskInterceptor`, `LoopGuard`, `GuardAuditLog`, `PendingApprovalQueue`, `AntiproGuardEngine`), split approval routing (`GuardApprovalReceiver` for Medium risk + translucent `BiometricApprovalActivity` for High risk using built-in `android.hardware.biometrics.BiometricPrompt`), isolated Control Hub `AntiproGuardCard` (Capability Profile Pill, `N Pending` FIFO queue card, inline `LoopGuard` escalation card, audit log viewer), `NotificationAutoTriage` deduplication fix, and `V55AntiproGuardTest`.

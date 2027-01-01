@@ -36,7 +36,7 @@ object PersonalIntegrationsHelper {
             CalendarContract.Events.DTSTART,
             CalendarContract.Events.DTEND
         )
-        runCatching {
+        try {
             context.contentResolver.query(
                 CalendarContract.Events.CONTENT_URI,
                 projection,
@@ -48,6 +48,8 @@ object PersonalIntegrationsHelper {
                     out.add(CalendarEvent(c.getString(0).orEmpty(), c.getLong(1), c.getLong(2)))
                 }
             }
+        } catch (_: Throwable) {
+            // Permission revoked or provider unavailable
         }
         return out
     }
@@ -60,7 +62,7 @@ object PersonalIntegrationsHelper {
             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
             ContactsContract.CommonDataKinds.Phone.NUMBER
         )
-        runCatching {
+        try {
             context.contentResolver.query(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                 projection,
@@ -72,6 +74,8 @@ object PersonalIntegrationsHelper {
                     out.add(ContactHit(c.getString(0).orEmpty(), c.getString(1).orEmpty()))
                 }
             }
+        } catch (_: Throwable) {
+            // Permission revoked or provider unavailable
         }
         return out
     }

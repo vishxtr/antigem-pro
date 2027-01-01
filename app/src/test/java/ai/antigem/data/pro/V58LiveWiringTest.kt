@@ -1,0 +1,97 @@
+package ai.antigem.data.pro
+
+import ai.antigem.data.ipc.ProEventBus
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import kotlin.io.path.createTempDirectory
+
+class V58LiveWiringTest {
+
+    private lateinit var tmpDir: File
+
+    @Before
+    fun setUp() {
+        tmpDir = createTempDirectory("v58_wiring_").toFile()
+        SemanticMemoryIndex.clearForTests()
+        OfflineActionQueue.clearForTests()
+        OfflineActionQueue.init(tmpDir)
+        AgentTraceStore.clearForTests()
+        AgentTraceStore.init(tmpDir)
+    }
+
+    @After
+    fun tearDown() {
+        SemanticMemoryIndex.clearForTests()
+        OfflineActionQueue.clearForTests()
+        AgentTraceStore.clearForTests()
+        tmpDir.deleteRecursively()
+    }
+
+    @Test
+    fun replayActionHandlesSemanticTraceAndEventAndRejectsUnknown() {
+        // event
+        val evAction = OfflineActionQueue.enqueue("event", "sync_complete")
+        assertTrue(CheckpointBackgroundWorker.replayAction(evAction))
+        val events = ProEventBus.recent(limit = 5, topicPrefix = "offline.replay")
+        assertTrue(events.any { it.payload == "sync_complete" })
+
+        // trace
+        val trAction = OfflineActionQueue.enqueue("trace", "hello_offline")
+        assertTrue(CheckpointBackgroundWorker.replayAction(trAction))
+        assertTrue(AgentTraceStore.summarize().count >= 1)
+
+        // semantic
+        val semAction = OfflineActionQueue.enqueue("semantic", "note:1|note|Moto G54 5G runs Dimensity 7020")
+        assertTrue(CheckpointBackgroundWorker.replayAction(semAction))
+        val hits = SemanticMemoryIndex.search("Dimensity 7020", limit = 3)
+        assertEquals(1, hits.size)
+        assertEquals("note:1", hits[0].id)
+
+        // unknown kind fails cleanly so processBatch can retry/drop
+        val unknown = OfflineActionQueue.enqueue("unsupported_kind", "x", maxAttempts = 1)
+        assertFalse(CheckpointBackgroundWorker.replayAction(unknown))
+    }
+
+    @Test
+    fun processBatchWithReplayActionDrainsSucceededAndDropsExhausted() {
+        OfflineActionQueue.enqueue("semantic", "fix:42|fix|apt-get exit 100 solved by dpkg configure")
+        OfflineActionQueue.enqueue("unknown_kind", "bad", maxAttempts = 1)
+
+        val (ok, fail) = OfflineActionQueue.processBatch(limit = 10, CheckpointBackgroundWorker::replayAction)
+        assertEquals(1, ok)
+        assertEquals(1, fail)
+        assertEquals(0, OfflineActionQueue.pending().size)
+
+        val hits = SemanticMemoryIndex.search("dpkg configure", limit = 3)
+        assertTrue(hits.any { it.id == "fix:42" })
+    }
+
+    @Test
+    fun desktopPreviewMathMapsFitCoordinatesAndRejectsLetterbox() {
+        // 1280x1024 (5:4) inside 200x100 (2:1) box -> drawnW=125, drawnH=100, padX=37.5, padY=0
+        assertEquals(null, DesktopPreviewMath.mapFitTapToX11(10f, 50f, 200f, 100f, 1280, 1024))
+        assertEquals(null, DesktopPreviewMath.mapFitTapToX11(190f, 50f, 200f, 100f, 1280, 1024))
+        val center = DesktopPreviewMath.mapFitTapToX11(100f, 50f, 200f, 100f, 1280, 1024)
+        assertEquals(DesktopPreviewMath.X11Point(640, 512), center)
+        val topLeft = DesktopPreviewMath.mapFitTapToX11(37.5f, 0f, 200f, 100f, 1280, 1024)
+        assertEquals(DesktopPreviewMath.X11Point(0, 0), topLeft)
+        assertEquals(null, DesktopPreviewMath.mapFitTapToX11(10f, 10f, 0f, 100f, 1280, 1024))
+        assertEquals(2, DesktopPreviewMath.computeInSampleSize(1280, 1024, maxDim = 960))
+        assertEquals(1, DesktopPreviewMath.computeInSampleSize(800, 600, maxDim = 960))
+    }
+
+    @Test
+    fun desktopMcpHelperChecksTmpdirAndTermuxPackagesAndGiRequireVersion() {
+        val script = DesktopMcpHelper.buildServerScript("/tmp/test.sock")
+        assertTrue(script.contains("x11_socket_candidates"))
+        assertTrue(script.contains("ai.antipro"))
+        assertTrue(script.contains("hasattr(gi, \"require_version\")"))
+        assertTrue(script.contains("termux-x11-nightly xdotool scrot at-spi2-core dbus xfce4"))
+        assertFalse(script.contains("PREVIEW_PATH = os.environ.get(\"ANTIPRO_DESKTOP_PREVIEW\", \"/tmp/antipro-desktop-preview.png\")"))
+    }
+}

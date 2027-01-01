@@ -159,9 +159,11 @@ object LoopGuard {
 
     private fun persistEntryLocked(session: String, e: EventEntry) {
         val f = file ?: return
-        runCatching {
+        try {
             f.parentFile?.mkdirs()
             f.appendText("${clean(session)}\t${e.kind}\t${clean(e.target)}\t${clean(e.hash)}\t${e.success}\t${e.isVerifier}\t${e.tsMs}\n")
+        } catch (_: Throwable) {
+            // Best-effort loop history persistence
         }
     }
 
@@ -169,7 +171,7 @@ object LoopGuard {
         windows.clear()
         val f = file ?: return
         if (!f.isFile) return
-        runCatching {
+        try {
             f.readLines().takeLast(200).forEach { line ->
                 val p = line.split('\t')
                 if (p.size >= 7) {
@@ -188,6 +190,8 @@ object LoopGuard {
                     while (dq.size > WINDOW_SIZE) dq.removeFirst()
                 }
             }
+        } catch (_: Throwable) {
+            // Best-effort loop history load
         }
     }
 }

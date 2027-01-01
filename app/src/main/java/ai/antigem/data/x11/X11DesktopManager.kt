@@ -94,7 +94,7 @@ object X11DesktopManager {
 
     /** Lines of the X server's log that mean it stopped because something failed. */
     private val FAILURE_LINE = Regex(
-        "exited, status=[1-9]|killed by signal|CANNOT LINK EXECUTABLE|Fatal server error|XKB_CONFIG_ROOT is not set|TMPDIR is not set"
+        "exited, status=[1-9]|killed by signal|CANNOT LINK EXECUTABLE|Fatal server error|XKB_CONFIG_ROOT is not set|TMPDIR is not set|application is not found|Signature verification of target application"
     )
 
     /** Desktops offered in the picker: the x11-repo package to install, and the command that starts a session. */
@@ -324,6 +324,10 @@ object X11DesktopManager {
 
     /** What to do about the errors we know, from the end of the X server's log. */
     private fun reasonHint(tail: List<String>): String = when {
+        tail.any { "Signature verification of target application" in it } ->
+            "termux-x11 loader signature mismatch: installed Termux:X11 APK cert differs from loader's embedded cert. Install matching termux-x11-nightly (for com.termux.x11) or antigem-termux-x11 (for ai.antigem.x11)."
+        tail.any { "application is not found" in it } ->
+            "termux-x11 loader package mismatch: loader looked for a different package name than the installed Termux:X11 app. Reinstall matching companion (termux-x11-nightly or antigem-termux-x11)."
         tail.any { "CANNOT LINK EXECUTABLE" in it } ->
             L.x11.desktopManager.aProgramCouldNotLoadA
         tail.any { "XKB_CONFIG_ROOT is not set" in it } ->
@@ -467,10 +471,10 @@ object X11DesktopManager {
             return@runTask
         }
         shellTask(
-            "Installing automation deps (xdotool, scrot, dbus)…",
+            "Installing automation deps (xdotool, scrot, dbus, at-spi2-core)…",
             "export DEBIAN_FRONTEND=noninteractive; dpkg --configure -a || true; " +
                 "apt-get update && apt-get install -y $KEEP_CONFIGS x11-repo && apt-get update && " +
-                "(apt-get install -y $KEEP_CONFIGS xdotool scrot dbus || (apt-get install -f -y $KEEP_CONFIGS && apt-get install -y $KEEP_CONFIGS xdotool scrot dbus))",
+                "(apt-get install -y $KEEP_CONFIGS xdotool scrot dbus at-spi2-core || (apt-get install -f -y $KEEP_CONFIGS && apt-get install -y $KEEP_CONFIGS xdotool scrot dbus at-spi2-core))",
             1800
         )
     }
@@ -585,6 +589,12 @@ object X11DesktopManager {
             appendLog(L.x11.desktopManager.labelRunningOnDisplayDisplay(desktop.label, DISPLAY))
         }
         refreshNow()
+        ai.antigem.data.pro.DesktopPreviewState.update(
+            active = true,
+            lastAction = "started $DISPLAY",
+            display = DISPLAY,
+            autoShow = true
+        )
         withContext(Dispatchers.Main) { open(context) }
     }
 
@@ -598,7 +608,8 @@ object X11DesktopManager {
             stopRequested = false
             if (!ensureXkb(install)) return false
             _state.update { it.copy(progress = L.x11.desktopManager.startingTheXServer) }
-            val apk = runCatching { appContext.packageManager.getApplicationInfo(X11_PACKAGE, 0).sourceDir }.getOrNull()
+            val pkg = _state.value.app?.packageName ?: X11_PACKAGE
+            val apk = runCatching { appContext.packageManager.getApplicationInfo(pkg, 0).sourceDir }.getOrNull()
                 ?: run { report(L.x11.desktopManager.termuxX11IsNotInstalled, isError = true); return false }
             x11Sockets.mkdirs()
             runCatching { Os.chmod(x11Tmp.absolutePath, "700".toInt(8)) }
@@ -610,7 +621,7 @@ object X11DesktopManager {
             val log = File(x11Dir, LOG_FILE)
             // what the termux-x11 command does, without the Termux environment: the X server from the Termux:X11 APK
             val pb = ProcessBuilder("/system/bin/setsid", "/system/bin/app_process", "-Xnoimage-dex2oat", "/",
-                "--nice-name=termux-x11 $X11_PACKAGE $DISPLAY", "com.termux.x11.CmdEntryPoint", DISPLAY)
+                "--nice-name=termux-x11 $pkg $DISPLAY", "com.termux.x11.CmdEntryPoint", DISPLAY)
                 .directory(x11Dir)
                 .redirectErrorStream(true)
                 .redirectOutput(log)
@@ -768,6 +779,11 @@ object X11DesktopManager {
                 }
             }
             refreshNow(force = true)
+            ai.antigem.data.pro.DesktopPreviewState.update(
+                active = false,
+                lastAction = "stopped",
+                autoShow = false
+            )
             report(L.x11.desktopManager.desktopStopped)
         } finally {
             stopRequested = false

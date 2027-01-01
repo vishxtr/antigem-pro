@@ -49,9 +49,11 @@ object GuardAuditLog {
             records.add(entry)
             while (records.size > MAX_MEMORY) records.removeAt(0)
             file?.let { f ->
-                runCatching {
+                try {
                     f.parentFile?.mkdirs()
                     f.appendText("${entry.tsMs}\t${entry.requestId}\t${entry.sessionId}\t${entry.profile}\t${entry.verdictKind}\t${entry.riskLevel}\t${entry.summary}\n")
+                } catch (_: Throwable) {
+                    // Best-effort audit persistence
                 }
             }
         }
@@ -70,7 +72,7 @@ object GuardAuditLog {
         records.clear()
         val f = file ?: return
         if (!f.isFile) return
-        runCatching {
+        try {
             f.readLines().takeLast(MAX_MEMORY).forEach { line ->
                 val p = line.split('\t', limit = 7)
                 if (p.size == 7) {
@@ -87,6 +89,8 @@ object GuardAuditLog {
                     )
                 }
             }
+        } catch (_: Throwable) {
+            // Best-effort audit load
         }
     }
 }
