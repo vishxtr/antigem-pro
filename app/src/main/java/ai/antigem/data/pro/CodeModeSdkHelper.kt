@@ -48,22 +48,28 @@ object CodeModeSdkHelper {
             payload = {"cmd": cmd}
             payload.update(kwargs)
             raw_req = (json.dumps(payload) + "\n").encode("utf-8")
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-                s.settimeout(timeout)
-                s.connect(path)
-                s.sendall(raw_req)
-                chunks = []
-                while True:
-                    data = s.recv(8192)
-                    if not data:
-                        break
-                    chunks.append(data)
-                    if b"\n" in data:
-                        break
+            try:
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                    s.settimeout(timeout)
+                    s.connect(path)
+                    s.sendall(raw_req)
+                    chunks = []
+                    while True:
+                        data = s.recv(8192)
+                        if not data:
+                            break
+                        chunks.append(data)
+                        if b"\n" in data:
+                            break
+            except OSError as e:
+                return {"ok": False, "error": f"ipc_connect_failed:{type(e).__name__}:{e}"}
             line = b"".join(chunks).decode("utf-8", errors="replace").splitlines()
             if not line:
                 return {"ok": False, "error": "empty_ipc_response"}
-            return json.loads(line[0])
+            try:
+                return json.loads(line[0])
+            except Exception as e:
+                return {"ok": False, "error": f"ipc_invalid_json:{e}"}
 
         def exec_batch(calls, sock_path=None):
             out = []

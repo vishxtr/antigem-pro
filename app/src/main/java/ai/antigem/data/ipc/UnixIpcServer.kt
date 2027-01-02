@@ -39,6 +39,8 @@ object UnixIpcServer {
     fun isRunning(): Boolean = running.get()
     fun clientCount(): Int = connectedClients.get()
 
+    @Volatile private var boundLocalSocket: LocalSocket? = null
+
     fun start(context: Context) {
         appContext = context.applicationContext
         if (!running.compareAndSet(false, true)) return
@@ -51,6 +53,8 @@ object UnixIpcServer {
                 if (sockFile.exists()) sockFile.delete()
                 val localSock = LocalSocket()
                 localSock.bind(LocalSocketAddress(sockFile.absolutePath, LocalSocketAddress.Namespace.FILESYSTEM))
+                // Hold strong ref so ART GC finalizer never closes the underlying server FD while accepting.
+                boundLocalSocket = localSock
                 val server = LocalServerSocket(localSock.fileDescriptor)
                 serverSocket = server
                 // Lock socket permissions to owner only (0600)
@@ -74,8 +78,18 @@ object UnixIpcServer {
                     // Best-effort helper auto-registration
                 }
 
+                var consecutiveErrors = 0
                 while (running.get()) {
-                    val client = runCatching { server.accept() }.getOrNull() ?: break
+                    val client = try {
+                        val c = server.accept()
+                        consecutiveErrors = 0
+                        c
+                    } catch (_: Throwable) {
+                        consecutiveErrors++
+                        if (!running.get() || consecutiveErrors >= 10) break
+                        try { Thread.sleep(100) } catch (_: InterruptedException) { break }
+                        continue
+                    }
                     if (connectedClients.get() >= MAX_CLIENTS) {
                         try {
                             PrintWriter(client.outputStream, true)
@@ -90,7 +104,13 @@ object UnixIpcServer {
                     }
                 }
             } catch (_: Throwable) {
+                // Fall through to finally cleanup
+            } finally {
                 running.set(false)
+                try { serverSocket?.close() } catch (_: Throwable) {}
+                serverSocket = null
+                try { boundLocalSocket?.close() } catch (_: Throwable) {}
+                boundLocalSocket = null
             }
         }, "antipro-ipc-server").apply {
             isDaemon = true
@@ -674,5 +694,7 @@ object UnixIpcServer {
         running.set(false)
         try { serverSocket?.close() } catch (_: Throwable) {}
         serverSocket = null
+        try { boundLocalSocket?.close() } catch (_: Throwable) {}
+        boundLocalSocket = null
     }
 }

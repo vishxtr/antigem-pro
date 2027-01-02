@@ -2,8 +2,8 @@
 
 **AntiGem Pro** is a high-speed, local-first, side-by-side fork of [AntiGem](https://github.com/antigem/antigem) featuring a **16 KB aligned Rust hot-path core (`libantipro_core.so` v0.3.0)**, **token-efficient multi-agent coordination**, **automatic quota failover**, **low-bandwidth zero-beep voice**, **outbound security/redaction**, and an **offline Pro Suite**.
 
-> **Latest Release:** [`v3.0.0-antipro.63`](https://github.com/vishxtr/antigem-pro/releases/tag/v3.0.0-antipro.63)
-> **Direct APK Download:** https://raw.githubusercontent.com/vishxtr/antigem-pro/apk-releases/antigem-pro-v3.0.0-antipro.63-arm64-v8a.apk
+> **Latest Release:** [`v3.0.0-antipro.64`](https://github.com/vishxtr/antigem-pro/releases/tag/v3.0.0-antipro.64)
+> **Direct APK Download:** https://raw.githubusercontent.com/vishxtr/antigem-pro/apk-releases/antigem-pro-v3.0.0-antipro.64-arm64-v8a.apk
 
 ---
 
@@ -11,7 +11,7 @@
 - **Package ID:** `ai.antipro` (installs **side-by-side** alongside official `ai.antigem` and `rs.antigem` — never overwrites them)
 - **Target ABI:** `arm64-v8a` (optimized for Android 15 devices such as Moto G54 5G; 16 KB page-size ready)
 - **APK Size:** `82,889,718` bytes (`79.05 MB`, `-PnoMinify=true` under GitHub's 100 MB limit; heavy models download on demand under `~/.agents/models/`)
-- **APK SHA-256:** `03deded47efb6da72ed8cb86e7efacb205cc91fbb82091c9903e79b71cd0094b`
+- **APK SHA-256:** `04b489e3496ee2c00c904cff1ef0cc3556c287870e3924166a757dbdcd234208`
 - **Signing Cert SHA-256:** `2cb5dbe0134c99bfe94731e341eef29018a5f352696f04462ac8fced5cd7de78` (consistent across all `ai.antipro` builds — **updates in-place with zero data loss**)
 - **Verification:** `44` JUnit suites / `177` tests passed (`0` failures), `24/24` Rust tests passed, `ZIP_CRC=OK`, `ZIPALIGN_16K=OK`, `SHARED_USER_ID_ABSENT=OK`, `APK_ELF_16K_OK=7`, `LIVE_SHA_MATCH=OK`
 
@@ -151,7 +151,8 @@ JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 ./gradlew \
   :app:assembleDebug
 ```
 
-## Recent Releases (`v3.0.0-antipro.49` – `v63`)
+## Recent Releases (`v3.0.0-antipro.49` – `v64`)
+- **`v3.0.0-antipro.64`:** Fixed `UnixIpcServer` `ConnectionRefusedError` after the 1st call: held a strong `@Volatile private var boundLocalSocket: LocalSocket?` reference so ART GC finalizer never closes the listening server FD mid-session, added resilient retry + `finally` cleanup in the accept loop, closed `boundLocalSocket` in `stop()`, and wrapped `s.connect()`/`json.loads()` in `CodeModeSdkHelper` (`antipro_sdk.py`) to return structured JSON errors instead of uncaught tracebacks.
 - **`v3.0.0-antipro.63`:** Code Mode & lazy tool discovery: (1) added `CodeModeSdkHelper` auto-installing zero-dependency `~/.agents/sdk/antipro_sdk.py` + `~/.agents/skills/code-mode/SKILL.md` via `UnixIpcServer.start()` (wrapping only verified IPC commands with `peer_uid_denied`, `TaintFirewall`, and `AntiproGuardEngine` enforced), (2) added server-side keyword filtering to `DeferredMcpCatalog.compactIndex(query)` + seeded `guard_eval`, `guard_audit`, `guard_profile`, `desktop_preview_state`, (3) added `search_tools` and `get_tool_schema` lazy discovery tools to `JarvisMcp` so agents avoid loading 50+ full JSON schemas every turn.
 - **`v3.0.0-antipro.62`:** Integrated in-app Fullscreen X11 viewer + smooth JPEG streaming + PulseAudio audio bridge: (1) tapping `Full` now expands edge-to-edge inside AntiGem Pro (`DesktopPreviewState.fullscreen`, `DesktopMiniPreviewOverlay`) instead of launching external `ai.antigem.x11` (which showed `"Not connected"` side-by-side without `sharedUserId`), keeping `X11 App` separate with a clear tip, (2) replaced slow 2.5s lossless PNG polling with atomic JPEG (`q=55`/`q=72`, `RGB_565`, 40ms `Smooth` loop + live FPS badge + `Eco` 1.5s toggle), (3) added PulseAudio loopback audio bridge (`PULSE_SERVER=127.0.0.1`) across `X11DesktopManager` (`startAudio`/`stopAudio`/`installAutomationDeps` includes `pulseaudio`), `DesktopMcpHelper` (`ensure_audio` + `has_pulseaudio`/`has_ffmpeg`), `DesktopMiniPreviewOverlay` (Mute/Enable Audio icon), and `X11DesktopPage`.
 - **`v3.0.0-antipro.61`:** Fixed the final 3 P2 polish items from the `v60` Moto G54 5G audit: (1) `AgentTraceStore.init()` now reloads persisted `traces.jsonl` spans via pure-Kotlin `loadLocked()` so `trace_summary` survives restarts, (2) `JarvisMcp.call()` now propagates `isError: true` responses into `toolOk = false` for accurate `AgentTraceStore` and `LoopGuard` outcomes, (3) `WebSearchMcpHelper` now matches single/double-quoted DDG Lite links in either attribute order, sends Wikimedia `User-Agent`/`Accept` headers, and returns structured `errors` diagnostics when both fallbacks return empty.
