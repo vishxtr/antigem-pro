@@ -85,6 +85,38 @@ object DeferredMcpCatalog {
                 schemaJson = """{"name":"memory_recovery","params":{"max_chars":"int=2400"}}"""
             )
         )
+        register(
+            ToolEntry(
+                name = "guard_eval",
+                server = "antipro-guard",
+                oneLiner = "Dry-run antipro-guard safety evaluation for a tool/command",
+                schemaJson = """{"name":"guard_eval","params":{"tool":"string","command":"string?"}}"""
+            )
+        )
+        register(
+            ToolEntry(
+                name = "guard_audit",
+                server = "antipro-guard",
+                oneLiner = "Fetch recent antipro-guard deny/approval/stall audit records",
+                schemaJson = """{"name":"guard_audit","params":{"limit":"int=20"}}"""
+            )
+        )
+        register(
+            ToolEntry(
+                name = "guard_profile",
+                server = "antipro-guard",
+                oneLiner = "Read the active antipro-guard capability profile",
+                schemaJson = """{"name":"guard_profile","params":{}}"""
+            )
+        )
+        register(
+            ToolEntry(
+                name = "desktop_preview_state",
+                server = "antipro-desktop",
+                oneLiner = "Read live X11 Mini Preview state (active, fps, audio, display)",
+                schemaJson = """{"name":"desktop_preview_state","params":{}}"""
+            )
+        )
     }
 
     fun register(entry: ToolEntry) {
@@ -95,12 +127,18 @@ object DeferredMcpCatalog {
         }
     }
 
-    /** Ultra-compact catalog index (1 line per tool) for system prompts. */
-    fun compactIndex(): String = synchronized(lock) {
-        if (tools.isEmpty()) return "No tools registered."
+    /** Ultra-compact catalog index (1 line per tool) for system prompts, optionally filtered by [query]. */
+    fun compactIndex(query: String = ""): String = synchronized(lock) {
+        val q = query.trim().lowercase()
+        val matched = if (q.isEmpty()) tools.values.toList() else tools.values.filter {
+            it.name.lowercase().contains(q) ||
+                it.server.lowercase().contains(q) ||
+                it.oneLiner.lowercase().contains(q)
+        }
+        if (matched.isEmpty()) return "No matching tools for '$q'."
         buildString {
-            appendLine("Tools (${tools.size}; call describe(name) for schema):")
-            for (t in tools.values) {
+            appendLine("Tools (${matched.size}; call describe(name) for schema):")
+            for (t in matched) {
                 append("- ").append(t.name).append(" [").append(t.server).append("]: ")
                     .appendLine(t.oneLiner)
             }

@@ -803,6 +803,15 @@ object JarvisMcp {
         put(tool("offline_queue_status",
             "Return pending items count and metadata from the persistent OfflineActionQueue.",
             emptyList()))
+        put(tool("search_tools",
+            "Lazy tool discovery: keyword-search compact 1-line index of Jarvis + deferred IPC tools without loading full JSON schemas.",
+            emptyList(),
+            "query" to prop("string", "Optional keyword filter"),
+            "limit" to prop("integer", "Max results (default 15)")))
+        put(tool("get_tool_schema",
+            "Load the full JSON input schema for exactly one tool by name (Code Mode lazy discovery).",
+            listOf("name"),
+            "name" to prop("string", "Exact tool name from search_tools")))
         // ---- permissions
         put(tool("jarvis_list_permissions",
             "Requests waiting for approval in the chats Jarvis can reach (the Jarvis chat, tasks, chats it drives, and the chat on screen), with the exact action and a risk level.",
@@ -1949,6 +1958,48 @@ object JarvisMcp {
                         )
                     }
                     json(JSONObject().put("pending_count", pending.size).put("items", arr))
+                }
+                "search_tools" -> {
+                    val q = args.optString("query").trim().lowercase()
+                    val cap = args.optInt("limit", 15).coerceIn(1, 50)
+                    val jarvisArr = tools()
+                    val matches = org.json.JSONArray()
+                    for (i in 0 until jarvisArr.length()) {
+                        if (matches.length() >= cap) break
+                        val t = jarvisArr.optJSONObject(i) ?: continue
+                        val tName = t.optString("name")
+                        val desc = t.optString("description")
+                        if (q.isEmpty() || tName.lowercase().contains(q) || desc.lowercase().contains(q)) {
+                            matches.put(JSONObject().put("name", tName).put("server", "jarvis").put("description", desc.take(120)))
+                        }
+                    }
+                    json(
+                        JSONObject()
+                            .put("count", matches.length())
+                            .put("matches", matches)
+                            .put("deferred_index", ai.antigem.data.pro.DeferredMcpCatalog.compactIndex(q))
+                            .put("tokens_saved_per_turn", ai.antigem.data.pro.DeferredMcpCatalog.estimatedTokensSavedPerTurn())
+                    )
+                }
+                "get_tool_schema" -> {
+                    val target = args.optString("name").trim()
+                    if (target.isEmpty()) return error("Missing 'name'.")
+                    val jarvisArr = tools()
+                    var found: JSONObject? = null
+                    for (i in 0 until jarvisArr.length()) {
+                        val t = jarvisArr.optJSONObject(i) ?: continue
+                        if (t.optString("name") == target) { found = t; break }
+                    }
+                    if (found != null) {
+                        json(JSONObject().put("name", target).put("server", "jarvis").put("schema", found))
+                    } else {
+                        val deferred = ai.antigem.data.pro.DeferredMcpCatalog.describeTool(target)
+                        if (deferred != null) {
+                            json(JSONObject().put("name", target).put("server", "deferred_ipc").put("schema", deferred))
+                        } else {
+                            error("Unknown tool schema: $target")
+                        }
+                    }
                 }
                 else -> {
                     toolOk = false

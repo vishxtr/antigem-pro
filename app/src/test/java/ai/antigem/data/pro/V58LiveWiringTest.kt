@@ -148,4 +148,21 @@ class V58LiveWiringTest {
         assertTrue(script.contains("has_pulseaudio"))
         DesktopPreviewState.reset()
     }
+
+    @Test
+    fun codeModeSdkAndDeferredCatalogFilter() {
+        val sdkFile = CodeModeSdkHelper.ensureInstalled(tmpDir, "/tmp/antipro.sock")
+        assertTrue(sdkFile.isFile)
+        assertTrue(CodeModeSdkHelper.defaultSkillFile(tmpDir).isFile)
+        val sdk = sdkFile.readText()
+        for (cmd in listOf("mcp_catalog", "mcp_describe", "web_search", "blood_fetch", "code_graph_query", "memory_recovery", "recent", "desktop_preview_update", "guard_profile", "guard_audit", "guard_eval", "redact")) {
+            assertTrue("Missing command $cmd", sdk.contains("\"$cmd\""))
+        }
+
+        val filtered = DeferredMcpCatalog.compactIndex("guard")
+        assertTrue(filtered.contains("guard_eval"))
+        assertTrue(filtered.contains("guard_audit"))
+        assertTrue(filtered.contains("guard_profile"))
+        assertFalse(filtered.contains("blood_fetch"))
+    }
 }

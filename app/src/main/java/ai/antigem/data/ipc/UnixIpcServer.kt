@@ -69,6 +69,7 @@ object UnixIpcServer {
                     ai.antigem.data.pro.WebSearchMcpHelper.ensureInstalled(home, sockFile.absolutePath)
                     ai.antigem.data.pro.ProMcpBundleHelper.ensureInstalled(home)
                     ai.antigem.data.pro.DesktopMcpHelper.ensureInstalled(home, sockFile.absolutePath)
+                    ai.antigem.data.pro.CodeModeSdkHelper.ensureInstalled(home, sockFile.absolutePath)
                 } catch (_: Throwable) {
                     // Best-effort helper auto-registration
                 }
@@ -434,11 +435,12 @@ object UnixIpcServer {
                 }
 
                 "mcp_catalog" -> {
+                    val query = req.optString("query")
                     JSONObject()
                         .put("ok", true)
                         .put("count", ai.antigem.data.pro.DeferredMcpCatalog.count())
                         .put("tokens_saved_per_turn", ai.antigem.data.pro.DeferredMcpCatalog.estimatedTokensSavedPerTurn())
-                        .put("index", ai.antigem.data.pro.DeferredMcpCatalog.compactIndex())
+                        .put("index", ai.antigem.data.pro.DeferredMcpCatalog.compactIndex(query))
                 }
 
                 "mcp_describe" -> {
