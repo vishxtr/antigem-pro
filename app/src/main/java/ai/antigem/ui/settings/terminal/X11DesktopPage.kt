@@ -115,7 +115,7 @@ private fun AutomationAndPreviewCard(state: X11.State) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        if (X11.isProBuild && state.app?.packageName == X11.UPSTREAM_X11_PACKAGE && state.app?.sameProcess == false) {
+        if (X11.isProBuild && state.app?.packageName == X11.UPSTREAM_X11_PACKAGE && !state.app.sameProcess) {
             Hint("Side-by-side tip: ai.antigem.x11 uses a separate UID and can show 'Not connected'. Use 'Full Preview' below inside AntiGem Pro (with live JPEG stream + PulseAudio).")
         } else if (X11.isProBuild && state.app == null) {
             Hint("AntiGem Pro runs side-by-side without sharedUserId. Install official Termux:X11 (com.termux.x11) + termux-x11-nightly to unlock Start XFCE.")

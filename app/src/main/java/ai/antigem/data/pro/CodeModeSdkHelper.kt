@@ -115,6 +115,9 @@ object CodeModeSdkHelper {
         def redact(text, sock_path=None):
             return call("redact", sock_path=sock_path, text=text)
 
+        def bloodmotion_status(sock_path=None):
+            return call("bloodmotion_status", sock_path=sock_path)
+
         if __name__ == "__main__":
             print(json.dumps(search_tools(), indent=2))
         """.trimIndent() + "\n"

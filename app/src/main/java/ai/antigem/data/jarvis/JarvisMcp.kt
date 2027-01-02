@@ -1995,7 +1995,8 @@ object JarvisMcp {
                     } else {
                         val deferred = ai.antigem.data.pro.DeferredMcpCatalog.describeTool(target)
                         if (deferred != null) {
-                            json(JSONObject().put("name", target).put("server", "deferred_ipc").put("schema", deferred))
+                            val schemaObj = try { JSONObject(deferred) } catch (_: Throwable) { JSONObject().put("raw", deferred) }
+                            json(JSONObject().put("name", target).put("server", "deferred_ipc").put("schema", schemaObj))
                         } else {
                             error("Unknown tool schema: $target")
                         }

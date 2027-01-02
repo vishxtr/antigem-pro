@@ -6,6 +6,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,13 +23,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloseFullscreen
 import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.VolumeOff
-import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -265,7 +267,7 @@ fun DesktopMiniPreviewOverlay(modifier: Modifier = Modifier) {
                             modifier = Modifier.size(30.dp)
                         ) {
                             Icon(
-                                if (snap.audioEnabled) Icons.Outlined.VolumeUp else Icons.Outlined.VolumeOff,
+                                if (snap.audioEnabled) Icons.AutoMirrored.Outlined.VolumeUp else Icons.AutoMirrored.Outlined.VolumeOff,
                                 contentDescription = if (snap.audioEnabled) "Mute X11 audio" else "Enable X11 audio",
                                 tint = if (snap.audioEnabled) Color(0xFF22C55E) else Color(0xFF94A3B8),
                                 modifier = Modifier.size(16.dp)
@@ -331,6 +333,51 @@ fun DesktopMiniPreviewOverlay(modifier: Modifier = Modifier) {
                             color = Color(0xFFCBD5E1),
                             fontSize = 13.sp
                         )
+                    }
+                }
+
+                // Compact virtual X11 key strip (usable without a physical keyboard)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF1E293B))
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    val keys = listOf(
+                        "Esc" to "key Escape",
+                        "Tab" to "key Tab",
+                        "Space" to "key space",
+                        "Enter" to "key Return",
+                        "Back" to "key BackSpace",
+                        "Ctrl+L" to "key ctrl+l",
+                        "Up" to "key Up",
+                        "Down" to "key Down",
+                        "PgUp" to "key Prior",
+                        "PgDn" to "key Next",
+                        "RClick" to "click 3"
+                    )
+                    keys.forEach { (label, xdoArg) ->
+                        TextButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                lastTapLabel = label
+                                scope.launch(Dispatchers.IO) {
+                                    try {
+                                        LocalEnvironmentManager.executeCommand(
+                                            "DISPLAY=${snap.display} xdotool $xdoArg",
+                                            context,
+                                            timeoutSeconds = 4
+                                        )
+                                    } catch (_: Throwable) {}
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier.height(26.dp)
+                        ) {
+                            Text(label, color = Color(0xFFE2E8F0), fontSize = 10.sp, maxLines = 1)
+                        }
                     }
                 }
 
@@ -406,7 +453,7 @@ fun DesktopMiniPreviewOverlay(modifier: Modifier = Modifier) {
                         modifier = Modifier.size(24.dp)
                     ) {
                         Icon(
-                            if (snap.audioEnabled) Icons.Outlined.VolumeUp else Icons.Outlined.VolumeOff,
+                            if (snap.audioEnabled) Icons.AutoMirrored.Outlined.VolumeUp else Icons.AutoMirrored.Outlined.VolumeOff,
                             contentDescription = if (snap.audioEnabled) "Mute X11 audio" else "Enable X11 audio",
                             tint = if (snap.audioEnabled) Color(0xFF22C55E) else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(14.dp)

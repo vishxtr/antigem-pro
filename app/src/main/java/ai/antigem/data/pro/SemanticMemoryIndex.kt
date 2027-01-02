@@ -28,8 +28,16 @@ object SemanticMemoryIndex {
         val score: Float
     )
 
+    private const val MAX_DOCS = 500
     private val lock = Any()
     private val docs = LinkedHashMap<String, Doc>()
+    private var file: java.io.File? = null
+
+    fun init(homeDir: java.io.File) = synchronized(lock) {
+        val dir = java.io.File(homeDir, ".agents/memory").apply { mkdirs() }
+        file = java.io.File(dir, "semantic-index.tsv")
+        loadLocked()
+    }
 
     fun embedLocal(text: String): FloatArray {
         val v = FloatArray(DIMS)
@@ -61,8 +69,16 @@ object SemanticMemoryIndex {
     }
 
     fun upsert(id: String, source: String, text: String, customVector: FloatArray? = null) = synchronized(lock) {
-        val vec = customVector ?: embedLocal(text)
-        docs[id] = Doc(id = id, source = source, text = text.take(1_200), vec = vec)
+        val cleanId = clean(id, 120)
+        val cleanSource = clean(source, 40)
+        val cleanText = clean(text, 1_200)
+        val vec = customVector ?: embedLocal(cleanText)
+        docs[cleanId] = Doc(id = cleanId, source = cleanSource, text = cleanText, vec = vec)
+        while (docs.size > MAX_DOCS) {
+            val first = docs.keys.firstOrNull() ?: break
+            docs.remove(first)
+        }
+        persistLocked()
     }
 
     fun search(query: String, limit: Int = 5, minScore: Float = 0.05f): List<Hit> = synchronized(lock) {
@@ -77,7 +93,40 @@ object SemanticMemoryIndex {
 
     fun size(): Int = synchronized(lock) { docs.size }
 
-    fun clearForTests() = synchronized(lock) { docs.clear() }
+    fun clearForTests() = synchronized(lock) {
+        docs.clear()
+        file = null
+    }
+
+    private fun clean(s: String, max: Int): String =
+        s.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ').trim().take(max)
+
+    private fun persistLocked() {
+        val f = file ?: return
+        try {
+            f.parentFile?.mkdirs()
+            val body = docs.values.joinToString("\n") { "${it.id}\t${it.source}\t${it.text}" }
+            f.writeText(if (body.isEmpty()) "" else "$body\n", Charsets.UTF_8)
+        } catch (_: Throwable) {
+            // Best-effort local persistence
+        }
+    }
+
+    private fun loadLocked() {
+        docs.clear()
+        val f = file ?: return
+        if (!f.isFile) return
+        try {
+            f.readLines(Charsets.UTF_8).takeLast(MAX_DOCS).forEach { line ->
+                val p = line.split('\t', limit = 3)
+                if (p.size == 3 && p[0].isNotBlank() && p[2].isNotBlank()) {
+                    docs[p[0]] = Doc(id = p[0], source = p[1], text = p[2], vec = embedLocal(p[2]))
+                }
+            }
+        } catch (_: Throwable) {
+            // Best-effort restore
+        }
+    }
 
     fun cosine(a: FloatArray, b: FloatArray): Float {
         val n = minOf(a.size, b.size)

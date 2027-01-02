@@ -388,15 +388,15 @@ object DesktopMcpHelper {
                     label = f' "{el["name"]}"' if el["name"] else ""
                     lines.append(f"[{idx}] {el['role']}{label} @({el['x']},{el['y']} {el['w']}x{el['h']}) [{el['app']}]")
             except Exception as e:
-                # Graceful fallback to window titles via xdotool
+                # Graceful structured JSON fallback to window titles via xdotool
                 if shutil.which("xdotool") and display_live():
                     r = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "."], env=gui_env(), capture_output=True, text=True, timeout=4)
                     wids = [w.strip() for w in r.stdout.splitlines() if w.strip()][:15]
-                    return f"at-spi2 unavailable ({e}); visible windows={len(wids)}. Use desktop_screenshot only as fallback."
-                return f"error reading AT-SPI2 tree: {e}"
+                    return json.dumps({"ok": True, "mode": "xdotool_fallback", "visible_windows": len(wids), "window_ids": wids, "atspi_error": str(e)[:200], "hint": "Use desktop_screenshot only as fallback."})
+                return json.dumps({"ok": False, "mode": "error", "visible_windows": 0, "atspi_error": str(e)[:200], "hint": "Start X11 + at-spi-bus-launcher for AT-SPI2 nodes."})
 
             if not lines:
-                return "no interactive AT-SPI2 elements found (app may not expose accessibility nodes; fallback to desktop_screenshot if needed)."
+                return json.dumps({"ok": True, "mode": "atspi", "elements": [], "note": "no interactive AT-SPI2 elements found"})
             return "\n".join(lines)
 
         def desktop_click(element_id=None, x=None, y=None):

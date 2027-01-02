@@ -2,18 +2,18 @@
 
 **AntiGem Pro** is a high-speed, local-first, side-by-side fork of [AntiGem](https://github.com/antigem/antigem) featuring a **16 KB aligned Rust hot-path core (`libantipro_core.so` v0.3.0)**, **token-efficient multi-agent coordination**, **automatic quota failover**, **low-bandwidth zero-beep voice**, **outbound security/redaction**, and an **offline Pro Suite**.
 
-> **Latest Release:** [`v3.0.0-antipro.65`](https://github.com/vishxtr/antigem-pro/releases/tag/v3.0.0-antipro.65)
-> **Direct APK Download:** https://raw.githubusercontent.com/vishxtr/antigem-pro/apk-releases/antigem-pro-v3.0.0-antipro.65-arm64-v8a.apk
+> **Latest Release:** [`v3.0.0-antipro.66`](https://github.com/vishxtr/antigem-pro/releases/tag/v3.0.0-antipro.66)
+> **Direct APK Download:** https://raw.githubusercontent.com/vishxtr/antigem-pro/apk-releases/antigem-pro-v3.0.0-antipro.66-arm64-v8a.apk
 
 ---
 
 ## Install & Upgrade Safety
 - **Package ID:** `ai.antipro` (installs **side-by-side** alongside official `ai.antigem` and `rs.antigem` — never overwrites them)
 - **Target ABI:** `arm64-v8a` (optimized for Android 15 devices such as Moto G54 5G; 16 KB page-size ready)
-- **APK Size:** `82,873,330` bytes (`79.03 MB`, `-PnoMinify=true` under GitHub's 100 MB limit; heavy models download on demand under `~/.agents/models/`)
-- **APK SHA-256:** `ff7374d8cbe8864f5e771468b32e9f23304a407cc002c06cf94fb3b9c18c7c25`
+- **APK Size:** `82,889,714` bytes (`79.05 MB`, `-PnoMinify=true` under GitHub's 100 MB limit; heavy models download on demand under `~/.agents/models/`)
+- **APK SHA-256:** `f5b640e7815ccfc1513c34307971acf9608041564fc7a726176cf829071cdeba`
 - **Signing Cert SHA-256:** `2cb5dbe0134c99bfe94731e341eef29018a5f352696f04462ac8fced5cd7de78` (consistent across all `ai.antipro` builds — **updates in-place with zero data loss**)
-- **Verification:** `44` JUnit suites / `178` tests passed (`0` failures), `24/24` Rust tests passed, `ZIP_CRC=OK`, `ZIPALIGN_16K=OK`, `SHARED_USER_ID_ABSENT=OK`, `APK_ELF_16K_OK=7`, `LIVE_SHA_MATCH=OK`
+- **Verification:** `45` JUnit suites / `180` tests passed (`0` failures, `0` errors, `0` skipped), `24/24` Rust tests passed, `ZIP_CRC=OK`, `ZIPALIGN_16K=OK`, `SHARED_USER_ID_ABSENT=OK`, `APK_ELF_16K_OK=7/7`, `LIVE_SHA_MATCH=OK`
 
 ---
 

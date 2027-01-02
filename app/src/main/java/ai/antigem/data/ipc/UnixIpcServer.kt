@@ -64,6 +64,7 @@ object UnixIpcServer {
                 try {
                     val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context)
                     ai.antigem.data.pro.TemporalMemoryGraph.init(home)
+                    ai.antigem.data.pro.SemanticMemoryIndex.init(home)
                     ai.antigem.data.pro.MacroReplayStore.init(home)
                     ai.antigem.data.pro.AgentTraceStore.init(home)
                     ai.antigem.data.guard.AntiproGuardEngine.init(home)
@@ -670,6 +671,22 @@ object UnixIpcServer {
                         is ai.antigem.data.guard.Verdict.RequireApproval -> JSONObject().put("ok", true).put("verdict", "require_approval").put("risk", v.riskLevel.label).put("biometric", v.requireBiometric).put("summary", v.summary)
                         is ai.antigem.data.guard.Verdict.EscalateStall -> JSONObject().put("ok", true).put("verdict", "escalate_stall").put("pattern", v.pattern.id).put("suggestion", v.suggestion)
                     }
+                }
+
+                "bloodmotion_status" -> {
+                    val ctx = appContext ?: return JSONObject().put("ok", false).put("error", "IPC not initialized")
+                    val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(ctx)
+                    val dir = ai.antigem.data.pro.BloodMotionHelper.defaultInstallDir(home)
+                    val binExists = dir.walkTopDown().maxDepth(3).any { it.isFile && it.name == "bloodmotion" && it.canExecute() }
+                    val glibc = java.io.File("/lib/ld-linux-aarch64.so.1").exists() ||
+                        java.io.File("/lib/aarch64-linux-gnu/libc.so.6").exists()
+                    JSONObject()
+                        .put("ok", true)
+                        .put("version", ai.antigem.data.pro.BloodMotionHelper.VERSION)
+                        .put("installed", binExists)
+                        .put("install_dir", dir.absolutePath)
+                        .put("glibc_available", glibc)
+                        .put("mcp_script", ai.antigem.data.pro.BloodMotionHelper.defaultScriptFile(home).absolutePath)
                 }
 
                 else -> JSONObject().put("ok", false).put("error", "Unknown cmd: $cmd")

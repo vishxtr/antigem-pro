@@ -1440,6 +1440,7 @@ fun ControlHubSheet(
 
                     item {
                         ai.antigem.ui.guard.AntiproGuardCard()
+                        ai.antigem.ui.components.PermissionChecklistCard()
                     }
 
                     item {
