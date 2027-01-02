@@ -93,8 +93,23 @@ class V58LiveWiringTest {
         assertTrue(script.contains("hasattr(gi, \"require_version\")"))
         assertTrue(script.contains("termux-x11-nightly xdotool scrot at-spi2-core dbus xfce4"))
         assertTrue(script.contains("has_atspi_bus"))
+        assertTrue(script.contains("Atspi.get_desktop(0)"))
+        assertTrue(script.contains("s.connect(p)"))
         assertTrue(script.contains("at-spi-bus-launcher (accessibility bus not running)"))
         assertTrue(script.contains("worker_code"))
         assertFalse(script.contains("PREVIEW_PATH = os.environ.get(\"ANTIPRO_DESKTOP_PREVIEW\", \"/tmp/antipro-desktop-preview.png\")"))
+    }
+
+    @Test
+    fun voiceEngineRouterDetectsAgentsModelsLayout() {
+        val models = File(tmpDir, ".agents/models").apply { mkdirs() }
+        val tiny = File(models, "tinyasr").apply { mkdirs() }
+        File(models, "silero_vad.onnx").writeText("vad")
+        File(tiny, "en-es-it-pt.tzf").writeText("stt")
+
+        val st = ai.antigem.data.jarvis.VoiceEngineRouter.status(tmpDir)
+        assertTrue(st.offlinePackReady)
+        assertEquals(ai.antigem.data.jarvis.VoiceEngineRouter.Tier.TIER_B_OFFLINE_ONNX, st.activeTier)
+        assertEquals(models.absolutePath, st.modelsDir)
     }
 }

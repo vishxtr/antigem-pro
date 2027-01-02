@@ -24,14 +24,26 @@ object VoiceEngineRouter {
         val lexiconRuleCount: Int
     )
 
-    fun modelsDir(homeDir: File): File = File(homeDir, ".agents/voice-models")
+    fun modelsDir(homeDir: File): File {
+        val primary = File(homeDir, ".agents/models")
+        val legacy = File(homeDir, ".agents/voice-models")
+        return when {
+            primary.isDirectory -> primary
+            legacy.isDirectory -> legacy
+            else -> primary
+        }
+    }
 
     fun isOfflinePackReady(homeDir: File): Boolean {
-        val dir = modelsDir(homeDir)
-        if (!dir.isDirectory) return false
-        val hasVad = File(dir, "silero_vad.onnx").isFile
-        val hasStt = dir.listFiles()?.any { it.isFile && it.extension == "onnx" && it.name != "silero_vad.onnx" } == true
-        return hasVad && hasStt
+        val candidates = listOf(File(homeDir, ".agents/models"), File(homeDir, ".agents/voice-models"))
+        for (dir in candidates) {
+            if (!dir.isDirectory) continue
+            val hasVad = File(dir, "silero_vad.onnx").isFile
+            val hasOnnxStt = dir.listFiles()?.any { it.isFile && it.extension == "onnx" && it.name != "silero_vad.onnx" } == true
+            val hasTinyAsr = File(dir, "tinyasr").listFiles()?.any { it.isFile && it.extension == "tzf" } == true
+            if (hasVad && (hasOnnxStt || hasTinyAsr)) return true
+        }
+        return false
     }
 
     fun selectTier(homeDir: File, cloudKeyConfigured: Boolean): Tier = when {

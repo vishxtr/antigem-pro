@@ -68,8 +68,16 @@ object DesktopMcpHelper {
 
         def find_x11_socket(display_num):
             for p in x11_socket_candidates(display_num):
-                if os.path.exists(p):
+                if not os.path.exists(p):
+                    continue
+                try:
+                    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                        s.settimeout(0.25)
+                        s.connect(p)
                     return p
+                except OSError:
+                    # Stale socket file left behind after X server exited
+                    continue
             return ""
 
         def notify_preview(active, action, element_count=None, capture=False):
@@ -162,7 +170,7 @@ object DesktopMcpHelper {
             if has_atspi_py:
                 try:
                     probe = subprocess.run(
-                        [sys.executable, "-c", "import gi; gi.require_version('Atspi','2.0'); from gi.repository import Atspi; Atspi.init()"],
+                        [sys.executable, "-c", "import gi; gi.require_version('Atspi','2.0'); from gi.repository import Atspi; Atspi.init(); Atspi.get_desktop(0)"],
                         env=gui_env(),
                         capture_output=True,
                         text=True,
