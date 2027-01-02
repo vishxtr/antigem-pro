@@ -74,6 +74,7 @@ object UnixIpcServer {
                     ai.antigem.data.pro.ProMcpBundleHelper.ensureInstalled(home)
                     ai.antigem.data.pro.DesktopMcpHelper.ensureInstalled(home, sockFile.absolutePath)
                     ai.antigem.data.pro.CodeModeSdkHelper.ensureInstalled(home, sockFile.absolutePath)
+                    ai.antigem.data.pro.BloodMotionHelper.ensureInstalled(home, sockFile.absolutePath)
                 } catch (_: Throwable) {
                     // Best-effort helper auto-registration
                 }

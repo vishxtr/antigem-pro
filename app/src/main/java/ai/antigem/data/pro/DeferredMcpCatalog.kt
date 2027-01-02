@@ -117,6 +117,38 @@ object DeferredMcpCatalog {
                 schemaJson = """{"name":"desktop_preview_state","params":{}}"""
             )
         )
+        register(
+            ToolEntry(
+                name = "bloodmotion_status",
+                server = "antipro-bloodmotion",
+                oneLiner = "Check BloodMotion v0.6.0 install & Ubuntu/glibc readiness",
+                schemaJson = """{"name":"bloodmotion_status","params":{}}"""
+            )
+        )
+        register(
+            ToolEntry(
+                name = "bloodmotion_install",
+                server = "antipro-bloodmotion",
+                oneLiner = "On-demand download & SHA-256 verify BloodMotion v0.6.0 linux-arm64 (46 MB)",
+                schemaJson = """{"name":"bloodmotion_install","params":{}}"""
+            )
+        )
+        register(
+            ToolEntry(
+                name = "bloodmotion_check",
+                server = "antipro-bloodmotion",
+                oneLiner = "Validate an HTML/video composition with BloodMotion",
+                schemaJson = """{"name":"bloodmotion_check","params":{"target":"string"}}"""
+            )
+        )
+        register(
+            ToolEntry(
+                name = "bloodmotion_render",
+                server = "antipro-bloodmotion",
+                oneLiner = "Headless HTML/CSS/SVG/JS -> MP4 render via BloodMotion (Ubuntu/glibc)",
+                schemaJson = """{"name":"bloodmotion_render","params":{"input_path":"string","output_path":"string","extra_args":"string?"}}"""
+            )
+        )
     }
 
     fun register(entry: ToolEntry) {

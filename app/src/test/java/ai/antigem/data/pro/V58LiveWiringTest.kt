@@ -165,4 +165,23 @@ class V58LiveWiringTest {
         assertTrue(filtered.contains("guard_profile"))
         assertFalse(filtered.contains("blood_fetch"))
     }
+
+    @Test
+    fun bloodMotionHelperRegistersGlobalMcpAndSkill() {
+        val script = BloodMotionHelper.ensureInstalled(tmpDir, "/tmp/antipro.sock")
+        assertTrue(script.isFile)
+        assertTrue(BloodMotionHelper.defaultConfigFile(tmpDir).isFile)
+        assertTrue(BloodMotionHelper.defaultSkillFile(tmpDir).isFile)
+        val py = script.readText()
+        assertTrue(py.contains("bloodmotion_status"))
+        assertTrue(py.contains("bloodmotion_install"))
+        assertTrue(py.contains("bloodmotion_check"))
+        assertTrue(py.contains("bloodmotion_render"))
+        assertTrue(py.contains("SHA256SUMS"))
+        assertTrue(py.contains("ld-linux-aarch64.so.1"))
+
+        val filtered = DeferredMcpCatalog.compactIndex("bloodmotion")
+        assertTrue(filtered.contains("bloodmotion_render"))
+        assertTrue(filtered.contains("bloodmotion_status"))
+    }
 }

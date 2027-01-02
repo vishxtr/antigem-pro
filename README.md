@@ -1,5 +1,5 @@
 > **AntiGem Pro (`ai.antipro`, `arm64-v8a`)** — Side-by-side fork with Rust core `v0.3.0` (16 KB aligned), RTK CLI compression, low-bandwidth zero-beep voice, auto quota failover, and offline Pro Suite.
-> **Full Info & Docs:** [ANTIPRO.md](ANTIPRO.md) · **Latest Release:** [`v3.0.0-antipro.64`](https://github.com/vishxtr/antigem-pro/releases/tag/v3.0.0-antipro.64) · **Direct APK:** [Download](https://raw.githubusercontent.com/vishxtr/antigem-pro/apk-releases/antigem-pro-v3.0.0-antipro.64-arm64-v8a.apk)
+> **Full Info & Docs:** [ANTIPRO.md](ANTIPRO.md) · **Latest Release:** [`v3.0.0-antipro.65`](https://github.com/vishxtr/antigem-pro/releases/tag/v3.0.0-antipro.65) · **Direct APK:** [Download](https://raw.githubusercontent.com/vishxtr/antigem-pro/apk-releases/antigem-pro-v3.0.0-antipro.65-arm64-v8a.apk)
 
 <div align="center">
 
