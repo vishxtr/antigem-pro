@@ -1958,7 +1958,8 @@ object JarvisMcp {
         } catch (e: Exception) {
             toolOk = false
             error("$name failed: ${e.message ?: e.javaClass.simpleName}")
-        } finally {
+        }.also { res ->
+            if (res.optBoolean("isError", false)) toolOk = false
             if (guardInv != null) {
                 ai.antigem.data.guard.AntiproGuardEngine.observeOutcome(
                     guardInv,

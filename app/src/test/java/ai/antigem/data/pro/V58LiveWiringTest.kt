@@ -112,4 +112,17 @@ class V58LiveWiringTest {
         assertEquals(ai.antigem.data.jarvis.VoiceEngineRouter.Tier.TIER_B_OFFLINE_ONNX, st.activeTier)
         assertEquals(models.absolutePath, st.modelsDir)
     }
+
+    @Test
+    fun agentTraceStoreReloadsPersistedJsonlOnInit() {
+        AgentTraceStore.record(name = "jarvis.tool.ok_op", provider = "jarvis", toolMs = 12L, totalMs = 12L, ok = true)
+        AgentTraceStore.record(name = "jarvis.tool.fail_op", provider = "jarvis", toolMs = 4L, totalMs = 4L, ok = false)
+        AgentTraceStore.clearForTests()
+        assertEquals(0, AgentTraceStore.summarize().count)
+
+        AgentTraceStore.init(tmpDir)
+        val s = AgentTraceStore.summarize()
+        assertEquals(2, s.count)
+        assertEquals(1, s.errorCount)
+    }
 }

@@ -74,8 +74,11 @@ object WebSearchMcpHelper {
             SOCK_PATH = "$escapedSock"
             UA = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36"
 
-            def http_get(url, timeout=6.0):
-                req = urllib.request.Request(url, headers={"User-Agent": UA})
+            def http_get(url, timeout=6.0, extra_headers=None):
+                hdrs = {"User-Agent": UA, "Accept-Language": "en-US,en;q=0.9"}
+                if extra_headers:
+                    hdrs.update(extra_headers)
+                req = urllib.request.Request(url, headers=hdrs)
                 with urllib.request.urlopen(req, timeout=timeout) as r:
                     return r.read(262144).decode("utf-8", errors="replace")
 
@@ -111,27 +114,36 @@ object WebSearchMcpHelper {
                 q = urllib.parse.quote_plus(query)
                 results = []
                 seen = set()
+                errs = []
                 try:
                     body = http_get("https://lite.duckduckgo.com/lite/?q=" + q, timeout=5.0)
-                    for m in re.finditer(r'(?is)<a[^>]*class="[^"]*result-link[^"]*"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', body):
-                        href = html.unescape(m.group(1)).strip()
+                    # DDG Lite uses single OR double quotes on href/class depending on edge node
+                    pat = re.compile(r'(?is)<a[^>]*href=["\x27]([^"\x27]+)["\x27][^>]*class=["\x27][^"\x27]*result-link[^"\x27]*["\x27][^>]*>(.*?)</a>|<a[^>]*class=["\x27][^"\x27]*result-link[^"\x27]*["\x27][^>]*href=["\x27]([^"\x27]+)["\x27][^>]*>(.*?)</a>')
+                    for m in pat.finditer(body):
+                        href = html.unescape((m.group(1) or m.group(3) or "")).strip()
+                        raw_title = m.group(2) or m.group(4) or ""
                         if "uddg=" in href:
                             href = urllib.parse.unquote(href.split("uddg=", 1)[1].split("&", 1)[0])
                         elif href.startswith("//"):
                             href = "https:" + href
                         if not href.startswith(("http://", "https://")) or href in seen:
                             continue
-                        title = strip_html(m.group(2), 160).replace("\n", " ").strip()
+                        title = strip_html(raw_title, 160).replace("\n", " ").strip()
                         if title:
                             seen.add(href)
                             results.append({"title": title, "url": href, "source": "ddg"})
                             if len(results) >= max_results:
                                 break
-                except Exception:
-                    pass
+                except Exception as e:
+                    errs.append(f"ddg:{type(e).__name__}:{str(e)[:80]}")
                 if len(results) < max_results:
                     try:
-                        w = json.loads(http_get("https://en.wikipedia.org/w/api.php?action=opensearch&search=" + q + "&limit=3&format=json", timeout=5.0))
+                        raw_w = http_get(
+                            "https://en.wikipedia.org/w/api.php?action=opensearch&search=" + q + "&limit=3&format=json",
+                            timeout=5.0,
+                            extra_headers={"Accept": "application/json", "User-Agent": "AntiGemPro/1.0 (https://github.com/vishxtr/antigem-pro)"},
+                        )
+                        w = json.loads(raw_w)
                         if isinstance(w, list) and len(w) >= 4:
                             for t, u in zip(w[1], w[3]):
                                 if u not in seen:
@@ -139,9 +151,12 @@ object WebSearchMcpHelper {
                                     results.append({"title": t, "url": u, "source": "wikipedia"})
                                     if len(results) >= max_results:
                                         break
-                    except Exception:
-                        pass
-                return {"ok": len(results) > 0, "results": results, "source": "direct_free"}
+                    except Exception as e:
+                        errs.append(f"wiki:{type(e).__name__}:{str(e)[:80]}")
+                out = {"ok": len(results) > 0, "results": results, "source": "direct_free"}
+                if not results and errs:
+                    out["errors"] = errs
+                return out
 
             def free_fetch(url, max_chars=6000):
                 try:

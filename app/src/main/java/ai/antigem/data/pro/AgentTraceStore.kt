@@ -45,6 +45,7 @@ object AgentTraceStore {
     fun init(homeDir: File) = synchronized(lock) {
         val dir = File(homeDir, ".agents/traces").apply { mkdirs() }
         file = File(dir, "traces.jsonl")
+        loadLocked()
     }
 
     fun record(
@@ -139,10 +140,49 @@ object AgentTraceStore {
 
     private fun appendLocked(s: SpanRecord) {
         val f = file ?: return
-        runCatching {
+        try {
             f.parentFile?.mkdirs()
             val line = """{"trace_id":"${esc(s.traceId)}","name":"${esc(s.name)}","provider":"${esc(s.provider)}","stt_ms":${s.sttMs},"llm_ttft_ms":${s.llmTtftMs},"tool_ms":${s.toolMs},"tts_first_audio_ms":${s.ttsFirstAudioMs},"total_ms":${s.totalMs},"tokens_in":${s.tokensIn},"tokens_out":${s.tokensOut},"ok":${s.ok},"ts":${s.timestampMs}}""" + "\n"
             f.appendText(line, Charsets.UTF_8)
+        } catch (_: Throwable) {
+            // Best-effort trace append
+        }
+    }
+
+    private fun loadLocked() {
+        spans.clear()
+        val f = file ?: return
+        if (!f.isFile) return
+        try {
+            fun strField(line: String, key: String): String =
+                Regex(""""$key":"([^"]*)"""").find(line)?.groupValues?.getOrNull(1).orEmpty()
+            fun longField(line: String, key: String): Long =
+                Regex(""""$key":(-?\d+)""").find(line)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
+            fun boolField(line: String, key: String): Boolean =
+                Regex(""""$key":(true|false)""").find(line)?.groupValues?.getOrNull(1)?.toBooleanStrictOrNull() ?: true
+
+            f.readLines(Charsets.UTF_8).takeLast(MAX_SPANS).forEach { line ->
+                val name = strField(line, "name")
+                if (name.isEmpty()) return@forEach
+                spans.add(
+                    SpanRecord(
+                        traceId = strField(line, "trace_id").ifEmpty { "loaded" },
+                        name = name,
+                        provider = strField(line, "provider").ifEmpty { "local" },
+                        sttMs = longField(line, "stt_ms"),
+                        llmTtftMs = longField(line, "llm_ttft_ms"),
+                        toolMs = longField(line, "tool_ms"),
+                        ttsFirstAudioMs = longField(line, "tts_first_audio_ms"),
+                        totalMs = longField(line, "total_ms"),
+                        tokensIn = longField(line, "tokens_in").toInt(),
+                        tokensOut = longField(line, "tokens_out").toInt(),
+                        ok = boolField(line, "ok"),
+                        timestampMs = longField(line, "ts")
+                    )
+                )
+            }
+        } catch (_: Throwable) {
+            // Best-effort trace restore
         }
     }
 }
