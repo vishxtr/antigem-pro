@@ -16,6 +16,10 @@ object DesktopPreviewState {
         val active: Boolean = false,
         val visible: Boolean = false,
         val liveEnabled: Boolean = true,
+        val fullscreen: Boolean = false,
+        val smoothMode: Boolean = true,
+        val audioEnabled: Boolean = false,
+        val fps: Int = 0,
         val display: String = ":0",
         val lastAction: String = "idle",
         val lastFramePath: String = "",
@@ -40,6 +44,7 @@ object DesktopPreviewState {
         _state.value = cur.copy(
             active = active,
             visible = if (active && autoShow) true else if (!active) false else cur.visible,
+            fullscreen = if (!active) false else cur.fullscreen,
             display = display?.trim()?.take(16)?.ifEmpty { cur.display } ?: cur.display,
             lastAction = cleanAction,
             lastFramePath = cleanPath,
@@ -49,11 +54,37 @@ object DesktopPreviewState {
     }
 
     fun setVisible(visible: Boolean) {
-        _state.value = _state.value.copy(visible = visible)
+        _state.value = _state.value.copy(
+            visible = visible,
+            fullscreen = if (!visible) false else _state.value.fullscreen
+        )
+    }
+
+    fun setFullscreen(fullscreen: Boolean) {
+        _state.value = _state.value.copy(
+            visible = if (fullscreen) true else _state.value.visible,
+            fullscreen = fullscreen
+        )
+    }
+
+    fun toggleFullscreen() {
+        setFullscreen(!_state.value.fullscreen)
     }
 
     fun toggleLive() {
         _state.value = _state.value.copy(liveEnabled = !_state.value.liveEnabled)
+    }
+
+    fun toggleSmooth() {
+        _state.value = _state.value.copy(smoothMode = !_state.value.smoothMode)
+    }
+
+    fun setAudioEnabled(enabled: Boolean) {
+        _state.value = _state.value.copy(audioEnabled = enabled)
+    }
+
+    fun setFps(fps: Int) {
+        _state.value = _state.value.copy(fps = fps.coerceAtLeast(0))
     }
 
     fun reset() {

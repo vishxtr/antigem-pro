@@ -98,21 +98,26 @@ private fun AutomationAndPreviewCard(state: X11.State) {
         java.io.File(binDir, "scrot").exists() || java.io.File(binDir, "maim").exists()
     }
     val hasDbus = state.dbusInstalled
+    val hasPulse = state.pulseInstalled
     val missing = buildList {
         if (!hasXdotool) add("xdotool")
         if (!hasShot) add("scrot")
         if (!hasDbus) add("dbus")
+        if (!hasPulse) add("pulseaudio")
     }
     ConnectionCard {
-        Text("Agent Desktop Control (AT-SPI2) & Mini Preview", style = MaterialTheme.typography.titleMedium)
+        Text("Agent Desktop Control (AT-SPI2), Audio & Preview", style = MaterialTheme.typography.titleMedium)
         val pkgNote = state.app?.packageName?.let { "X11 app: $it" } ?: "X11 app: not detected"
+        val audioNote = if (state.audioRunning) "Audio: ON" else if (hasPulse) "Audio: OFF" else "Audio: missing pulseaudio"
         Text(
-            if (missing.isEmpty()) "Ready · $pkgNote · xdotool/scrot/dbus OK"
-            else "Missing: ${missing.joinToString(", ")} · $pkgNote",
+            if (missing.isEmpty()) "Ready · $pkgNote · $audioNote"
+            else "Missing: ${missing.joinToString(", ")} · $pkgNote · $audioNote",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        if (X11.isProBuild && state.app == null) {
+        if (X11.isProBuild && state.app?.packageName == X11.UPSTREAM_X11_PACKAGE && state.app?.sameProcess == false) {
+            Hint("Side-by-side tip: ai.antigem.x11 uses a separate UID and can show 'Not connected'. Use 'Full Preview' below inside AntiGem Pro (with live JPEG stream + PulseAudio).")
+        } else if (X11.isProBuild && state.app == null) {
             Hint("AntiGem Pro runs side-by-side without sharedUserId. Install official Termux:X11 (com.termux.x11) + termux-x11-nightly to unlock Start XFCE.")
         }
         if (missing.isNotEmpty()) {
@@ -121,7 +126,7 @@ private fun AutomationAndPreviewCard(state: X11.State) {
                 enabled = state.ready && state.task == null,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Install Automation Deps (${missing.joinToString(", ")})", maxLines = 1)
+                Text("Install Deps (${missing.joinToString(", ")})", maxLines = 1)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -132,11 +137,26 @@ private fun AutomationAndPreviewCard(state: X11.State) {
                 Text(if (preview.visible) "Hide Mini" else "Show Mini", maxLines = 1)
             }
             Button(
+                onClick = { ai.antigem.data.pro.DesktopPreviewState.setFullscreen(true) },
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Full Preview", maxLines = 1)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { if (state.audioRunning) X11.stopAudio() else X11.startAudio() },
+                enabled = hasPulse,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(if (state.audioRunning) "Mute Audio" else "Enable Audio", maxLines = 1)
+            }
+            OutlinedButton(
                 onClick = { X11.open(context) },
                 enabled = state.app != null,
                 modifier = Modifier.weight(1f)
             ) {
-                Text("Open X11", maxLines = 1)
+                Text("X11 App", maxLines = 1)
             }
         }
         TaskOutput(state, Task.AUTOMATION)

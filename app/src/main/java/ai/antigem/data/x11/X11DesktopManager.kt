@@ -135,6 +135,8 @@ object X11DesktopManager {
         val installedBrowsers: Set<Browser> = emptySet(),
         val browser: Browser = Browser.CHROMIUM,
         val running: Boolean = false,
+        val pulseInstalled: Boolean = false,
+        val audioRunning: Boolean = false,
         /** The desktop runs in the Ubuntu chroot (the phone's runtime): no companion package, packages from Ubuntu. */
         val chroot: Boolean = false,
         val runtimePath: String? = null,
@@ -275,6 +277,8 @@ object X11DesktopManager {
         val companion = listOf(COMPANION_ANTIGEM, COMPANION_OFFICIAL).firstOrNull { File(dpkgInfo, "$it.list").exists() }
             ?.takeIf { File(bin, "termux-x11").exists() }
         val running = xServerPids().isNotEmpty()
+        val pulseInstalled = File(bin, "pulseaudio").exists()
+        val audioRunning = pulseInstalled && pulseAudioPids().isNotEmpty()
         val previous = _state.getAndUpdate {
             it.copy(
                 ready = true,
@@ -285,9 +289,12 @@ object X11DesktopManager {
                 dbusInstalled = File(bin, "dbus-launch").exists(),
                 installedDesktops = Desktop.entries.filter { d -> File(bin, d.sessionBinary).exists() }.toSet(),
                 installedBrowsers = Browser.entries.filter { b -> File(bin, b.binaryName).exists() }.toSet(),
-                running = running
+                running = running,
+                pulseInstalled = pulseInstalled,
+                audioRunning = audioRunning
             )
         }
+        ai.antigem.data.pro.DesktopPreviewState.setAudioEnabled(audioRunning)
         // It stopped without the Stop button (crashed, logged out, closed in Termux:X11). A running Start reports its own.
         if (previous.running && !running && !stopRequested && job?.isActive != true) reportStopped()
         // Sync floating Mini Preview even when termux-x11 was started or stopped manually outside Settings.
@@ -305,6 +312,14 @@ object X11DesktopManager {
                 autoShow = false
             )
         }
+    }
+
+    /** PulseAudio daemon PIDs running under our UID. */
+    private fun pulseAudioPids(): List<Int> = File("/proc").listFiles().orEmpty().mapNotNull { dir ->
+        val pid = dir.name.toIntOrNull() ?: return@mapNotNull null
+        val cmdline = runCatching { File(dir, "cmdline").readBytes() }.getOrNull() ?: return@mapNotNull null
+        val argv0 = String(cmdline, Charsets.UTF_8).substringBefore('\u0000')
+        pid.takeIf { argv0.endsWith("/pulseaudio") || argv0 == "pulseaudio" }
     }
 
     /** The desktop stopped by itself: say so, and why when the end of the X server's log shows an error. */
@@ -486,12 +501,41 @@ object X11DesktopManager {
             return@runTask
         }
         shellTask(
-            "Installing automation deps (xdotool, scrot, dbus, at-spi2-core)…",
+            "Installing automation & audio deps (xdotool, scrot, dbus, at-spi2-core, pulseaudio)…",
             "export DEBIAN_FRONTEND=noninteractive; dpkg --configure -a || true; " +
                 "apt-get update && apt-get install -y $KEEP_CONFIGS x11-repo && apt-get update && " +
-                "(apt-get install -y $KEEP_CONFIGS xdotool scrot dbus at-spi2-core || (apt-get install -f -y $KEEP_CONFIGS && apt-get install -y $KEEP_CONFIGS xdotool scrot dbus at-spi2-core))",
+                "(apt-get install -y $KEEP_CONFIGS xdotool scrot dbus at-spi2-core pulseaudio || (apt-get install -f -y $KEEP_CONFIGS && apt-get install -y $KEEP_CONFIGS xdotool scrot dbus at-spi2-core pulseaudio))",
             1800
         )
+    }
+
+    /** Starts Termux PulseAudio with loopback TCP so XFCE/Chromium audio plays on Android speakers. */
+    internal fun buildAudioStartCommand(): String =
+        "(pulseaudio --check 2>/dev/null || pulseaudio --start --load=\"module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1\" --exit-idle-time=-1 --daemonize=yes) >/dev/null 2>&1 || true"
+
+    fun startAudio(onDone: ((Boolean) -> Unit)? = null) = scope.launch {
+        val bin = LocalEnvironmentManager.getBinDir(appContext)
+        if (!File(bin, "pulseaudio").exists()) {
+            report("pulseaudio not installed. Tap 'Install Automation & Audio Deps' in Settings → X11 Desktop.", isError = true)
+            onDone?.invoke(false)
+            return@launch
+        }
+        val r = shell(buildAudioStartCommand(), 15)
+        delay(300)
+        val ok = r.exitCode == 0 && pulseAudioPids().isNotEmpty()
+        _state.update { it.copy(audioRunning = ok) }
+        ai.antigem.data.pro.DesktopPreviewState.setAudioEnabled(ok)
+        if (ok) report("X11 Audio bridge started (PULSE_SERVER=127.0.0.1).")
+        else report("Could not start PulseAudio bridge (exit ${r.exitCode}).", isError = true)
+        onDone?.invoke(ok)
+    }
+
+    fun stopAudio() = scope.launch {
+        shell("pulseaudio --kill >/dev/null 2>&1 || true", 10)
+        delay(200)
+        _state.update { it.copy(audioRunning = false) }
+        ai.antigem.data.pro.DesktopPreviewState.setAudioEnabled(false)
+        report("X11 Audio bridge stopped.")
     }
 
     // ---------------- step 3: a desktop ----------------
@@ -568,8 +612,12 @@ object X11DesktopManager {
             val desktop = _state.value.desktop
             val log = File(tmp, LOG_FILE)
             _state.update { it.copy(progress = L.x11.desktopManager.startingTheXServer) }
+            // Start PulseAudio loopback bridge when installed and export PULSE_SERVER so Chromium/XFCE have live audio.
+            val audioPrep = if (File(LocalEnvironmentManager.getBinDir(appContext), "pulseaudio").exists()) {
+                "${buildAudioStartCommand()}; export PULSE_SERVER=127.0.0.1; "
+            } else ""
             // nohup + redirects: the command returns at once and the X server outlives it
-            val command = "nohup termux-x11 $DISPLAY -xstartup \"${desktop.startCommand}\" " +
+            val command = "${audioPrep}nohup termux-x11 $DISPLAY -xstartup \"${desktop.startCommand}\" " +
                 "> '${log.absolutePath}' 2>&1 < /dev/null &"
             appendLog("$ $command")
             shell(command, 30)
@@ -760,11 +808,15 @@ object X11DesktopManager {
     }
 
     fun open(context: Context) {
-        val pkg = _state.value.app?.packageName ?: X11_PACKAGE
+        val info = _state.value.app
+        val pkg = info?.packageName ?: X11_PACKAGE
         val intent = context.packageManager.getLaunchIntentForPackage(pkg)
         if (intent == null) {
             report(L.x11.desktopManager.termuxX11IsNotInstalled, isError = true)
             return
+        }
+        if (isProBuild && info != null && !info.sameProcess && pkg == UPSTREAM_X11_PACKAGE) {
+            report("Note: $pkg runs in a separate UID from ai.antipro and may show 'Not connected'. Use the in-app Full preview or official com.termux.x11.")
         }
         runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             .onFailure { report(L.x11.desktopManager.couldNotOpenTermuxX11Message(it.message), isError = true) }

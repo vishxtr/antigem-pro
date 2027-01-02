@@ -125,4 +125,27 @@ class V58LiveWiringTest {
         assertEquals(2, s.count)
         assertEquals(1, s.errorCount)
     }
+
+    @Test
+    fun desktopPreviewStateAndAudioBridgeSupport() {
+        DesktopPreviewState.reset()
+        DesktopPreviewState.update(active = true, lastAction = "live :0", display = ":0", autoShow = true)
+        DesktopPreviewState.setFullscreen(true)
+        assertTrue(DesktopPreviewState.state.value.fullscreen)
+        assertTrue(DesktopPreviewState.state.value.visible)
+        DesktopPreviewState.toggleSmooth()
+        assertFalse(DesktopPreviewState.state.value.smoothMode)
+        DesktopPreviewState.setAudioEnabled(true)
+        assertTrue(DesktopPreviewState.state.value.audioEnabled)
+        DesktopPreviewState.setFps(12)
+        assertEquals(12, DesktopPreviewState.state.value.fps)
+        DesktopPreviewState.setVisible(false)
+        assertFalse(DesktopPreviewState.state.value.fullscreen)
+
+        val script = DesktopMcpHelper.buildServerScript("/tmp/test.sock")
+        assertTrue(script.contains("PULSE_SERVER"))
+        assertTrue(script.contains("ensure_audio"))
+        assertTrue(script.contains("has_pulseaudio"))
+        DesktopPreviewState.reset()
+    }
 }

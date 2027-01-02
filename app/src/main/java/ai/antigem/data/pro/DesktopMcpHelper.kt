@@ -200,6 +200,8 @@ object DesktopMcpHelper {
                 "has_maim": has("maim"),
                 "has_atspi_py": has_atspi_py,
                 "has_atspi_bus": has_atspi_bus,
+                "has_pulseaudio": has("pulseaudio"),
+                "has_ffmpeg": has("ffmpeg"),
                 "atspi_error": atspi_error,
                 "atspi_bus_error": atspi_bus_error,
                 "missing": missing,
@@ -211,16 +213,29 @@ object DesktopMcpHelper {
             env["DISPLAY"] = DISPLAY
             if TMPDIR:
                 env["TMPDIR"] = TMPDIR
+            env.setdefault("PULSE_SERVER", "127.0.0.1")
             env["GTK_MODULES"] = "gail:atk-bridge"
             env["NO_AT_BRIDGE"] = "0"
             env["QT_ACCESSIBILITY"] = "1"
             return env
+
+        def ensure_audio():
+            if shutil.which("pulseaudio"):
+                try:
+                    subprocess.run(
+                        ["sh", "-c", "(pulseaudio --check 2>/dev/null || pulseaudio --start --load='module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1' --exit-idle-time=-1 --daemonize=yes) >/dev/null 2>&1 || true"],
+                        env=gui_env(),
+                        timeout=5,
+                    )
+                except Exception:
+                    pass
 
         def display_live():
             display_num = DISPLAY.lstrip(":").split(".")[0] or "0"
             return bool(find_x11_socket(display_num))
 
         def desktop_start(desktop="auto", timeout_s=15):
+            ensure_audio()
             if display_live():
                 return f"display {DISPLAY} already live (CLI-first ready; live in Termux:X11)."
             info = detect_env()
